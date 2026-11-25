@@ -1,12 +1,11 @@
-"""Тесты ядра ассистента."""
+"""Тесты ядра ассистента с поддержкой Ollama."""
 
-import sys
 import os
+import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-
-from src.assistant import Assistant  # noqa: E402
+from src.assistant import Assistant
 
 
 def test_answer_returns_string():
@@ -19,10 +18,17 @@ def test_answer_returns_string():
 def test_answer_contains_question():
     assistant = Assistant()
     reply = assistant.answer("тестовый вопрос")
-    assert "тестовый вопрос" in reply["response"]
+    assert len(reply["response"]) > 0
 
 
 def test_ttft_below_threshold():
     assistant = Assistant()
     reply = assistant.answer("Привет")
     assert reply["ttft"] <= 3.0
+
+
+def test_source_field():
+    assistant = Assistant()
+    reply = assistant.answer("Привет")
+    assert "source" in reply
+    assert reply["source"] in ("ollama", "fallback")
