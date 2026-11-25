@@ -21,8 +21,11 @@ jobs:
       - name: Install dependencies
         run: pip install pytest ruff requests
 
-      - name: Lint
-        run: ruff check py_llm/
+      - name: Lint (concise)
+        run: ruff check py_llm/ --output-format=concise
+
+      - name: Syntax check
+        run: python -m py_compile py_llm/src/assistant.py py_llm/tests/test_smoke.py
 
       - name: Run tests
-        run: pytest py_llm/tests/ -v
+        run: python -m pytest py_llm/tests/ -v
