@@ -1,27 +1,19 @@
-# llm_chat
+# LLM-assistant
 
-A new Flutter project.
+🧠 Локальный LLM-ассистент: TTFT ≤ 3 с, контрактный ответ, CI-контроль. Работает на слабом железе (4 ГБ RAM), с fallback и метрикой источника.
 
-## Getting Started
-
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
-
-## Python LLM Core (py_llm)
+## Python LLM Core (py_llm) — v0.1
 
 Модуль на Python внутри мультистекового репозитория (Flutter + Python).
 
 - **Изоляция CI:** пайплайн запускается только при изменениях в папке py_llm/ (через paths: [ "py_llm/**" ]).
-- **Автотесты:** pytest (smoke-тест).
+- **Автотесты:** pytest (smoke-тест, включая контракт ответа с полем source).
 - **Качество кода:** ruff для линтинга.
 - **CI/CD:** GitHub Actions, рантайм Ubuntu, Python 3.11.
 - **Практичность:** весь цикл (правка → коммит → статус) выполняется с мобильного устройства (Termux).
+
+## Дорожная карта
+
+- **v0.1** — ядро ассистента (готово ✅).
+- **v0.2** — API-сервер на базе ядра py_llm, подключение Flutter-приложения (backend + mobile).
+- **v0.3** — заметки-артефакты: ответы как структурированные заметки с тегами и summary.
