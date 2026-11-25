@@ -1,31 +1,35 @@
-"""Ядро LLM-ассистента."""
+"""Ядро ассистента: обращение к Ollama с fallback-ответом."""
 
 import time
 
+import requests
+
+OLLAMA_URL = "http://localhost:11434/api/generate"
+DEFAULT_MODEL = "tinyllama"
+
 
 class Assistant:
-    """Базовый ассистент: пока отвечает заглушкой.
-
-    Позже сюда заводится реальная логика: вызов Ollama API,
-    измерение TTFT и обработка контекста диалога.
-    """
-
-    def __init__(self, name: str = "py_llm"):
-        self.name = name
+    def __init__(self, url=OLLAMA_URL, model=DEFAULT_MODEL, timeout=10):
+        self.url = url
+        self.model = model
+        self.timeout = timeout
 
     def answer(self, question: str) -> dict:
-        """Возвращает ответ в виде структуры с метриками.
-
-        Формат ответа:
-            {
-                "response": str,   # текст ответа
-                "ttft": float,     # time to first token, секунды
-            }
-        """
         start = time.perf_counter()
-
-        # --- ЗАГЛУШКА: реальная логика появится здесь ---
-        response = f"Привет! Ты спросил: {question}"
-
+        try:
+            resp = requests.post(
+                self.url,
+                json={"model": self.model, "prompt": question, "stream": False},
+                timeout=self.timeout,
+            )
+            resp.raise_for_status()
+            text = resp.json().get("response", "").strip()
+            source = "ollama"
+            if not text:
+                text = f"Привет! Ты спросил: {question}"
+                source = "fallback"
+        except (requests.RequestException, ValueError):
+            text = f"Привет! Ты спросил: {question}"
+            source = "fallback"
         ttft = time.perf_counter() - start
-        return {"response": response, "ttft": ttft}
+        return {"response": text, "ttft": ttft, "source": source}
