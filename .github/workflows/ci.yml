@@ -2,33 +2,27 @@ name: CI (Python LLM part)
 
 on:
   push:
-    branches: [ "main" ]
-    paths: [ "py_llm/**" ]
+    paths:
+      - "py_llm/**"
   pull_request:
-    branches: [ "main" ]
-    paths: [ "py_llm/**" ]
+    paths:
+      - "py_llm/**"
 
 jobs:
-  test-and-lint:
+  test:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-          pip install pytest ruff
+        run: pip install pytest ruff requests
 
-      - name: Lint code
+      - name: Lint
         run: ruff check py_llm/
 
       - name: Run tests
-        run: pytest py_llm/
+        run: pytest py_llm/tests/ -v
