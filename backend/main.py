@@ -171,8 +171,10 @@ def chat(req: ChatRequest):
 
     # 2. Вызов модели
     try:
+        rag = get_rag_context(req.message)
+        user_text = f"{req.message}\n\n{rag}" if rag else req.message
         answer, latency_ms = _call_llm(
-            [{"role": "user", "text": req.message}], temperature=0.3, timeout=300
+            [{"role": "user", "text": user_text}], temperature=0.3, timeout=300
         )
         logger.info(f"LLM success, latency={latency_ms}ms, row_id={row_id}")
     except Exception as e:
@@ -397,3 +399,28 @@ def stats():
         "notes_rejected": notes_rejected or 0,
         "reject_rate": round((notes_rejected or 0) / notes_total, 2) if notes_total else None,
     }
+
+def get_rag_context(question: str, top_k: int = 3) -> str:
+    """Ищет релевантные заметки через FTS и возвращает блок для промпта."""
+    words = re.findall(r"\w{3,}", question.lower())
+    if not words:
+        return ""
+    fts_query = " OR ".join(f'"{w}"' for w in words)
+    try:
+        conn = sqlite3.connect(DB_PATH)
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT title, summary, tags FROM notes_fts "
+            "WHERE notes_fts MATCH ? LIMIT ?",
+            (fts_query, top_k),
+        )
+        rows = cur.fetchall()
+        conn.close()
+    except sqlite3.OperationalError:
+        return ""
+    if not rows:
+        return ""
+    lines = ["Релевантные заметки из базы знаний:"]
+    for title, summary, tags in rows:
+        lines.append(f"- {title} [{tags or ''}]: {summary}")
+    return "\n".join(lines)
