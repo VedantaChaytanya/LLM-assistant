@@ -51,3 +51,8 @@ backend/__pycache__/
 backend/app.log
 backend/chat.db
 backend/.env
+# базы и локальные артефакты
+chat.db
+*.zip
+test/*.txt
+0_test.txt
