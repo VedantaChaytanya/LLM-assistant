@@ -56,3 +56,4 @@ chat.db
 *.zip
 test/*.txt
 0_test.txt
+app.log
