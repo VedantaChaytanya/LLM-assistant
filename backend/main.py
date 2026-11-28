@@ -8,12 +8,13 @@ LLM-ассистент: FastAPI-бэкенд с гибридным RAG.
 import sqlite3
 from pathlib import Path
 import time
+import os
 import requests
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
 DB_PATH = str(Path(__file__).resolve().parent.parent / "chat.db")
-OLLAMA_URL = "http://localhost:11434"
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 GEN_MODEL = "qwen2.5:1.5b"
 EMB_MODEL = "bge-m3"
 
