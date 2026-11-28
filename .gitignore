@@ -57,3 +57,7 @@ chat.db
 test/*.txt
 0_test.txt
 app.log
+backend/main.py.bak
+check_cols.py
+check_db.py
+check_db2.py
