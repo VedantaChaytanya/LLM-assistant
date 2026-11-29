@@ -61,3 +61,8 @@ backend/main.py.bak
 check_cols.py
 check_db.py
 check_db2.py
+
+*.db
+*.sqlite3
+.env
+__pycache__/
