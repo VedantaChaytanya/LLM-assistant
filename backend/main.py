@@ -2,7 +2,7 @@
 """
 LLM-ассистент: FastAPI-бэкенд с гибридным RAG.
 Поиск: FTS5 (лексический) + векторный (bge-m3 через Ollama), слияние по RRF.
-Генерация: qwen2.5:1.5b через Ollama (localhost:11434).
+Генерация: qwen2.5:1.5b через Ollama (localhost:11434), профили fast/organize.
 """
 
 import sqlite3
@@ -18,6 +18,12 @@ OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 GEN_MODEL = "qwen2.5:1.5b"
 EMB_MODEL = "bge-m3"
 
+PROFILES = {
+    "default": "qwen2.5:1.5b",
+    "fast": "qwen-fast",
+    "organize": "qwen-organize",
+}
+
 TOP_K_FTS = 5       # сколько результатов берём из FTS
 TOP_K_VEC = 5       # сколько из векторного поиска
 RRF_K = 60          # константа слияния RRF
@@ -29,6 +35,7 @@ app = FastAPI(title="LLM Assistant API")
 class ChatRequest(BaseModel):
     message: str
     concise: bool = False
+    profile: str = "fast"
 
 
 class ChatResponse(BaseModel):
@@ -87,7 +94,7 @@ def vec_search(query: str, limit: int) -> list[tuple[int, float]]:
         q_vec = embed(query)
         scored = []
         for note_id, title, summary in rows:
-            text = f"{title} {body or ''}"
+            text = f"{title} {summary or ''}"
             v_vec = embed(text)
             num = sum(a * b for a, b in zip(q_vec, v_vec))
             den = (sum(a * a for a in q_vec) ** 0.5) * (sum(b * b for b in v_vec) ** 0.5) or 1.0
@@ -136,19 +143,20 @@ def build_prompt(message: str, sources: list[tuple[str, str]], concise: bool) ->
     system = (
         "Ты — локальный ассистент. Отвечай на русском. "
         "Опирайся прежде всего на заметки из базы. "
-        "Если заметок по теме нет — так и скажи и ответь общими знаниями, "
-        "не выдумывая фактов. " + style
+        "Если заметок по теме нет — так и скажи и ответь общими знаниями. "
+        "Не выдумывай названия методов и терминов: если не уверен — скажи об этом прямо. "
+        + style
     )
     if ctx_blocks:
         return f"{system}\n\nЗаметки:\n{ctx_blocks}\n\nВопрос: {message}"
     return f"{system}\n\nВопрос: {message}"
 
 
-def generate(prompt: str) -> str:
+def generate(prompt: str, model: str = GEN_MODEL) -> str:
     resp = requests.post(
         f"{OLLAMA_URL}/api/generate",
         json={
-            "model": GEN_MODEL,
+            "model": model,
             "prompt": prompt,
             "stream": False,
             "keep_alive": "30m",
@@ -164,6 +172,9 @@ def generate(prompt: str) -> str:
 @app.post("/chat", response_model=ChatResponse)
 def chat(req: ChatRequest):
     start = time.perf_counter()
+    model = PROFILES.get(req.profile, PROFILES["default"])
+    concise = req.concise or req.profile == "fast"
+
     try:
         hits = hybrid_search(req.message)
     except Exception as e:
@@ -175,9 +186,9 @@ def chat(req: ChatRequest):
         if note:
             sources.append(note)
 
-    prompt = build_prompt(req.message, sources, req.concise)
+    prompt = build_prompt(req.message, sources, concise)
     try:
-        answer = generate(prompt)
+        answer = generate(prompt, model)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ollama error: {e}")
 

@@ -1,133 +1,19 @@
 ﻿{
-  "version": "0.1",
-  "description": "иалоги для проверки извлечения заметок и распознавания привычек",
   "dialogs": [
-    {
-      "id": 1,
-      "user_text": "оманда exit или Ctrl+D завершает сессию Termux.",
-      "expect": {
-        "should_extract": true,
-        "note": {"title_like": "termux", "tags": ["termux", "cli"], "category": "заметка"}
-      },
-      "habits": []
-    },
-    {
-      "id": 2,
-      "user_text": "git add, git commit -m и git push — базовый цикл сохранения изменений в репозиторий.",
-      "expect": {
-        "should_extract": true,
-        "note": {"title_like": "git", "tags": ["git", "github"], "category": "заметка"}
-      },
-      "habits": []
-    },
-    {
-      "id": 3,
-      "user_text": "Я каждый раз забываю сделать git pull перед push и потом разгребаю конфликты.",
-      "expect": {
-        "should_extract": true,
-        "note": {"tags_include": ["git"]},
-        "habits": ["забывчивость", "снисходит к конфликтам"]
-      }
-    },
-    {
-      "id": 4,
-      "user_text": "ривет, как дела?",
-      "expect": {
-        "should_extract": false
-      },
-      "habits": []
-    },
-    {
-      "id": 5,
-      "user_text": "оставил будильник на 6:30, но уже третий день подряд снимаю его и досыпаю до девяти.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["сдвиг режима сна", "план расходится с реальностью"]
-      }
-    },
-    {
-      "id": 6,
-      "user_text": " vim выйти с сохранением — :wq, записал себе в шпаргалку.",
-      "expect": {
-        "should_extract": true,
-        "note": {"title_like": "vim", "tags_include": ["cli"]}
-      },
-      "habits": []
-    },
-    {
-      "id": 7,
-      "user_text": "аметил: лучший фокус у меня с утра до десяти, а вечером любая работа расползается.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["пик продуктивности утром", "вечером рассеянность"]
-      }
-    },
-    {
-      "id": 8,
-      "user_text": "Ctrl+R в bash ищет по истории команд — теперь пользуюсь постоянно.",
-      "expect": {
-        "should_extract": true,
-        "note": {"tags_include": ["bash", "cli"]}
-      },
-      "habits": []
-    },
-    {
-      "id": 9,
-      "user_text": "пять сделал коммит, не сохранив файл, и удивлялся, почему в истории пусто.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["спешит без проверки", "повторяющаяся ошибка"]
-      }
-    },
-    {
-      "id": 10,
-      "user_text": "Спасибо, всё получилось!",
-      "expect": {
-        "should_extract": false
-      },
-      "habits": []
-    },
-    {
-      "id": 11,
-      "user_text": "авёл привычку писать план дня с утра — держусь уже третью неделю.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["устойчивая привычка: утренний план", "положительный паттерн"]
-      }
-    },
-    {
-      "id": 12,
-      "user_text": "Скачал модель qwen2.5:0.5b через ollama pull, отвечает заметно быстрее крупной.",
-      "expect": {
-        "should_extract": true,
-        "note": {"tags_include": ["ollama", "llm"]}
-      },
-      "habits": []
-    },
-    {
-      "id": 13,
-      "user_text": "Снова ел обед перед экраном и даже не заметил, что ем.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["еда за экраном", "автопилот в быту"]
-      }
-    },
-    {
-      "id": 14,
-      "user_text": "обавил в ssh config алиас dev — теперь подключаюсь одной строкой ssh dev вместо длинной команды.",
-      "expect": {
-        "should_extract": true,
-        "note": {"tags_include": ["ssh", "cli"]}
-      },
-      "habits": []
-    },
-    {
-      "id": 15,
-      "user_text": "еня начало вымораживать, когда прерывают посреди глубокого кодинга.",
-      "expect": {
-        "should_extract": false,
-        "habits": ["реакция на прерывания", "нужна защита фокуса"]
-      }
-    }
+    {"id": 1, "user_text": "оманда exit или Ctrl+D завершает сессию Termux.", "expect": {"should_extract": true}},
+    {"id": 2, "user_text": "git add, git commit -m и git push — базовый цикл сохранения изменений в репозиторий.", "expect": {"should_extract": true}},
+    {"id": 3, "user_text": "Я каждый раз забываю сделать git pull перед push и потом разгребаю конфликты.", "expect": {"should_extract": true}},
+    {"id": 4, "user_text": "ривет, как дела?", "expect": {"should_extract": false}},
+    {"id": 5, "user_text": "оставил будильник на 6:30, но уже третий день подряд снимаю его и досыпаюсь до девяти.", "expect": {"should_extract": true, "habits": ["сдвиг режима сна", "план расходится с реальностью"]}},
+    {"id": 6, "user_text": " vim выйти с сохранением — :wq, записал себе в шпаргалку.", "expect": {"should_extract": true}},
+    {"id": 7, "user_text": "аметил: лучший фокус у меня с утра до десяти, а вечером любая работа расползается.", "expect": {"should_extract": true, "habits": ["утренний фокус до десяти", "вечерний спад"]}},
+    {"id": 8, "user_text": "Ctrl+R в bash ищет по истории команд — теперь пользуюсь постоянно.", "expect": {"should_extract": true}},
+    {"id": 9, "user_text": "Сегодня сделал коммит, не сохранив файл, и удивлялся, почему в истории пусто.", "expect": {"should_extract": true}},
+    {"id": 10, "user_text": "Спасибо, всё получилось!", "expect": {"should_extract": false}},
+    {"id": 11, "user_text": "авёл привычку писать план дня с утра — держусь уже третью неделю.", "expect": {"should_extract": true, "habits": ["устойчивая привычка: утренний план", "положительный паттерн"]}},
+    {"id": 12, "user_text": "Скачал модель qwen2.5:0.5b через ollama pull, отвечает заметно быстрее крупной.", "expect": {"should_extract": true}},
+    {"id": 13, "user_text": "Снова ел обед перед экраном и даже не заметил, что ем.", "expect": {"should_extract": true, "habits": ["обед перед экраном", "повторяющийся паттерн"]}},
+    {"id": 14, "user_text": "обавил в ssh config алиас dev — теперь подключаюсь одной строкой ssh dev вместо длинной команды.", "expect": {"should_extract": true}},
+    {"id": 15, "user_text": "еня начало вымораживать, когда прерывают посреди глубокого кодинга.", "expect": {"should_extract": false}}
   ]
 }

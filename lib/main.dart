@@ -9,14 +9,14 @@ import 'package:path_provider/path_provider.dart';
 import 'notes_screen.dart';
 
 /// URL бэкенда. Переопределяется при сборке:
-///   flutter run --dart-define=BACKEND_URL=http://192.168.1.42:8000
-/// По умолчанию — 10.0.2.2 (хост-машина для Android-эмулятора).
+///   flutter run --dart-define=BACKEND_URL=http://192.168.1.42:8123
+/// По умолчанию — локальный сервер ассистента (Windows-десктоп).
 const String kBackendUrl = String.fromEnvironment(
   'BACKEND_URL',
-  defaultValue: 'http://10.0.2.2:8000',
+  defaultValue: 'http://127.0.0.1:8123',
 );
 
-/// Таймаут одного запроса к /chat.
+/// Таймаут одного запроса к /api/chat.
 const Duration kChatTimeout = Duration(seconds: 120);
 
 void main() => runApp(const MyApp());
@@ -156,8 +156,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
     developer.log('Sending message: $text', name: 'ChatScreen');
 
-    // Результат собираем в локалки, чтобы UI-обновление и запись в БД
-    // не дублировались в каждой ветке try/catch.
     String? assistantText;
     String status = 'error';
     int? latencyMs;
@@ -166,16 +164,16 @@ class _ChatScreenState extends State<ChatScreen> {
       final t0 = DateTime.now().millisecondsSinceEpoch;
       final res = await http
           .post(
-            Uri.parse('${widget.backendUrl}/chat'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'message': text}),
+            Uri.parse('${widget.backendUrl}/api/chat'),
+            headers: {'Content-Type': 'application/json; charset=utf-8'},
+            body: utf8.encode(jsonEncode({'text': text})),
           )
           .timeout(kChatTimeout);
       latencyMs = DateTime.now().millisecondsSinceEpoch - t0;
 
       if (res.statusCode == 200) {
-        final data = jsonDecode(res.body);
-        assistantText = data['answer'] as String;
+        final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+        assistantText = data['response'] as String;
         status = assistantText.startsWith('Ошибка') ? 'error' : 'ok';
         developer.log('Backend OK, latency=${latencyMs}ms', name: 'ChatScreen');
       } else {
@@ -196,8 +194,7 @@ class _ChatScreenState extends State<ChatScreen> {
       developer.log('Network error: $e', name: 'ChatScreen', level: 1000);
     }
 
-    // UI — только если виджет ещё жив; отсутствие return'а здесь критично:
-    // без него не дойдём до записи в БД в самом низу.
+    // UI — только если виджет ещё жив; без этого не дойдём до записи в БД ниже.
     if (mounted) {
       setState(() {
         _messages[myIndex]['assistant'] = assistantText;
@@ -207,8 +204,6 @@ class _ChatScreenState extends State<ChatScreen> {
     }
 
     // БД — пишем всегда, если строка была вставлена и база ещё открыта.
-    // Если виджет успел диспоузнуться (_db == null) — строку потом подберёт
-    // recovery в _loadHistory и пометит как 'interrupted'.
     final dbAfter = _db;
     if (rowId != null && dbAfter != null && dbAfter.isOpen) {
       await dbAfter.update(
