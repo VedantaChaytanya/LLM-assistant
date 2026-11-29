@@ -1,12 +1,12 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'package:material_ui/material_ui.dart';
 import 'package:http/http.dart' as http;
-import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'notes_screen.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// URL бэкенда. Переопределяется при сборке:
 ///   flutter run --dart-define=BACKEND_URL=http://192.168.1.42:8123
@@ -19,7 +19,11 @@ const String kBackendUrl = String.fromEnvironment(
 /// Таймаут одного запроса к /api/chat.
 const Duration kChatTimeout = Duration(seconds: 120);
 
-void main() => runApp(const MyApp());
+void main() {
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+  runApp(const MyApp());
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
@@ -301,3 +305,5 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 }
+
+
