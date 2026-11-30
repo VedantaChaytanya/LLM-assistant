@@ -248,7 +248,9 @@ class _ChatScreenState extends State<ChatScreen> {
                       ),
                       child: Text(m['user']),
                     ),
-                  if (m['assistant'] != null)
+                  if (m['status'] == 'pending' && m['assistant'] == null)
+                    const _TypingBubble()
+                  else if (m['assistant'] != null)
                     Container(
                       alignment: Alignment.centerLeft,
                       margin: const EdgeInsets.symmetric(
@@ -306,4 +308,60 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
+class _TypingBubble extends StatefulWidget {
+  const _TypingBubble();
 
+  @override
+  State<_TypingBubble> createState() => _TypingBubbleState();
+}
+
+class _TypingBubbleState extends State<_TypingBubble>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Widget _dot(int index) {
+    final t = (_ctrl.value - index * 0.2).clamp(0.0, 1.0);
+    final opacity = 0.3 + 0.7 * (1.0 - (2 * t - 1).abs());
+    return Opacity(
+      opacity: opacity,
+      child: Container(
+        width: 8,
+        height: 8,
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        decoration: const BoxDecoration(
+          color: Colors.grey,
+          shape: BoxShape.circle,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      alignment: Alignment.centerLeft,
+      margin: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.grey[200],
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: AnimatedBuilder(
+        animation: _ctrl,
+        builder: (context, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [_dot(0), _dot(1), _dot(2)],
+        ),
+      ),
+    );
+  }
+}
