@@ -17,6 +17,7 @@ dependencies:
   material_ui: ^1.11.0
   sqflite_common_ffi: ^2.4.7
   sqlite3_flutter_libs: ^0.6.0+eol
+  sqlite3: ^3.9.2
 
 dev_dependencies:
   flutter_test:
