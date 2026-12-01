@@ -1,14 +1,9 @@
-// mirror_screen.dart — экран зеркала привычек (ТЗ v0.1, п.3)
+// mirror_screen.dart — экран зеркала привычек (ТЗ v0.1, п.3 + п.4)
 // Конституция раздела 4: факты, не оценки; окно задано явно;
 // тап по инсайту открывает исходные записи; раздела «рекомендации» нет.
 //
-// Подключение в main.dart:
-//   databaseFactory = databaseFactoryFfi;  // для Windows-десктопа
-//   runApp(const MaterialApp(home: MirrorScreen()));
-//
-// Зависимости (pubspec.yaml):
-//   sqflite_common_ffi: ^2.3.0   (десктоп/Windows)
-//   sqflite: ^2.3.0              (если соберёшь под Android — вместо ffi)
+// Запуск: flutter run -d windows -t lib\mirror_main.dart
+// Зависимость: sqflite_common_ffi (уже добавлена через flutter pub add)
 
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -45,9 +40,8 @@ class Insight {
   final double score;
   final DateTime firstSeen;
   final DateTime lastSeen;
-  final String verdict; // 'цикл-кандидат' | 'разрозненные всплески' | ...
-  final String? note;
-  final List<Rec> sources; // до 3 исходных записей для тапа
+  final String verdict; // 'цикл-кандидат' | 'разрозненные всплески' | 'мало точек'
+  final List<Rec> sources; // исходные записи для тапа
   Insight({
     required this.topic,
     required this.sessions,
@@ -57,12 +51,39 @@ class Insight {
     required this.firstSeen,
     required this.lastSeen,
     required this.verdict,
-    this.note,
     required this.sources,
   });
 }
 
-// --- Загрузка из базы (та же схема, что у прототипа) ---
+// Строка блока «Что изменилось» (п.4): сравнение текущего окна с предыдущим.
+class Delta {
+  final String topic;
+  final int prevCount; // упоминаний в предыдущем окне
+  final int currCount; // упоминаний в текущем окне
+  Delta(this.topic, this.prevCount, this.currCount);
+
+  String get text {
+    if (prevCount == 0 && currCount > 0) {
+      return '«$topic»: появилась в этом окне ↑';
+    }
+    if (prevCount > 0 && currCount == 0) {
+      return '«$topic»: исчезла из окна ↓';
+    }
+    final diff = currCount - prevCount;
+    final arrow = diff > 0 ? '↑' : (diff < 0 ? '↓' : '→');
+    return '«$topic»: было $prevCount → стало $currCount $arrow';
+  }
+}
+
+// Всё, что нужно экрану одним пакетом.
+class ScreenData {
+  final int total;
+  final List<Insight> insights;
+  final List<Delta> deltas;
+  ScreenData({required this.total, required this.insights, required this.deltas});
+}
+
+// --- Загрузка из базы (схема после разведки inspect_db.py) ---
 
 Future<List<Rec>> loadRecords() async {
   final db = await openDatabase(dbPath, readOnly: true);
@@ -108,44 +129,15 @@ List<int> assignSessions(List<Rec> recs) {
   return sessions;
 }
 
-List<Rec> topicHits(List<Rec> recs, List<int> sessions, List<String> keys) {
-  final hits = <Rec>[];
-  for (var i = 0; i < recs.length; i++) {
-    final text = recs[i].text.toLowerCase();
-    for (final k in keys) {
-      if (text.contains(k)) {
-        hits.add(recs[i]);
-        break;
-      }
-    }
-  }
-  return hits;
+List<Rec> topicHits(List<Rec> recs, List<String> keys) {
+  return recs.where((r) {
+    final text = r.text.toLowerCase();
+    return keys.any((k) => text.contains(k));
+  }).toList();
 }
 
-Insight? returnability(String topic, List<Rec> hits, DateTime now) {
-  final cutoff = now.subtract(const Duration(days: windowDays));
-  final inWindow =
-      hits.where((h) => h.ts.isAfter(cutoff) || h.ts.isAtSameMomentAs(cutoff)).toList()
-        ..sort((a, b) => a.ts.compareTo(b.ts));
-  if (inWindow.isEmpty) return null;
-  final span = inWindow.last.ts.difference(inWindow.first.ts).inDays;
-  final spanDays = span < 1 ? 1 : span;
-  final sessionsCount = inWindow.map((r) => r).length; // ниже уточняется по сессиям
-  return Insight(
-    topic: topic,
-    sessions: sessionsCount, // заменяется в buildInsights
-    daysWith: inWindow.map((r) => DateTime(r.ts.year, r.ts.month, r.ts.day)).toSet().length,
-    spanDays: spanDays,
-    score: 0, // заменяется в buildInsights
-    firstSeen: inWindow.first.ts,
-    lastSeen: inWindow.last.ts,
-    verdict: '',
-    sources: inWindow.take(3).toList(),
-  );
-}
-
-String? intervalsVerdict(List<Rec> hits) {
-  if (hits.length < 3) return null; // 2 точки — прямая, не цикл
+String intervalsVerdict(List<Rec> hits) {
+  if (hits.length < 3) return 'мало точек'; // 2 точки — прямая, не цикл
   final ts = hits.map((h) => h.ts).toList()..sort();
   final gaps = <int>[];
   for (var i = 1; i < ts.length; i++) {
@@ -166,17 +158,14 @@ List<Insight> buildInsights(List<Rec> recs, List<int> sessions) {
   final now = recs.isEmpty ? DateTime.now() : recs.last.ts;
   final out = <Insight>[];
   topics.forEach((name, keys) {
-    final hits = <Rec>[];
-    for (var i = 0; i < recs.length; i++) {
-      final text = recs[i].text.toLowerCase();
-      if (keys.any((k) => text.contains(k))) hits.add(recs[i]);
-    }
+    final hits = topicHits(recs, keys);
     final cutoff = now.subtract(const Duration(days: windowDays));
     final inWindow = hits
         .where((h) => h.ts.isAfter(cutoff) || h.ts.isAtSameMomentAs(cutoff))
         .toList()
       ..sort((a, b) => a.ts.compareTo(b.ts));
     if (inWindow.isEmpty) return;
+    // уникальные сессии среди записей окна
     final distinctSessions = <int>{};
     for (var i = 0; i < recs.length; i++) {
       if (inWindow.contains(recs[i])) distinctSessions.add(sessions[i]);
@@ -194,11 +183,34 @@ List<Insight> buildInsights(List<Rec> recs, List<int> sessions) {
       score: distinctSessions.length / spanDays,
       firstSeen: inWindow.first.ts,
       lastSeen: inWindow.last.ts,
-      verdict: intervalsVerdict(hits) ?? 'мало точек',
+      verdict: intervalsVerdict(hits),
       sources: inWindow.take(3).toList(),
     ));
   });
   out.sort((a, b) => b.score.compareTo(a.score));
+  return out;
+}
+
+// --- П.4: «Что изменилось» — текущее окно против предыдущего ---
+
+List<Delta> buildDeltas(List<Rec> recs) {
+  final now = recs.isEmpty ? DateTime.now() : recs.last.ts;
+  final currStart = now.subtract(const Duration(days: windowDays));
+  final prevStart = now.subtract(const Duration(days: windowDays * 2));
+  final out = <Delta>[];
+  topics.forEach((name, keys) {
+    final hits = topicHits(recs, keys);
+    bool inPrev(Rec h) =>
+        (h.ts.isBefore(currStart) || h.ts.isAtSameMomentAs(currStart)) &&
+        (h.ts.isAfter(prevStart) || h.ts.isAtSameMomentAs(prevStart));
+    bool inCurr(Rec h) =>
+        h.ts.isAfter(currStart) || h.ts.isAtSameMomentAs(currStart);
+    final prevCount = hits.where(inPrev).length;
+    final currCount = hits.where(inCurr).length;
+    // показываем только темы, живущие хотя бы в одном из окон
+    if (prevCount == 0 && currCount == 0) return;
+    out.add(Delta(name, prevCount, currCount));
+  });
   return out;
 }
 
@@ -211,8 +223,7 @@ class MirrorScreen extends StatefulWidget {
 }
 
 class _MirrorScreenState extends State<MirrorScreen> {
-  late Future<List<Insight>> _future;
-  int _total = 0;
+  late Future<ScreenData> _future;
 
   @override
   void initState() {
@@ -220,11 +231,14 @@ class _MirrorScreenState extends State<MirrorScreen> {
     _future = _load();
   }
 
-  Future<List<Insight>> _load() async {
+  Future<ScreenData> _load() async {
     final recs = await loadRecords();
     final sessions = assignSessions(recs);
-    setState(() => _total = recs.length);
-    return buildInsights(recs, sessions);
+    return ScreenData(
+      total: recs.length,
+      insights: buildInsights(recs, sessions),
+      deltas: buildDeltas(recs),
+    );
   }
 
   void _openSources(Insight ins) {
@@ -259,11 +273,14 @@ class _MirrorScreenState extends State<MirrorScreen> {
     );
   }
 
+  String _fmtDate(DateTime d) =>
+      '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Зеркало — окно $windowDays дней')),
-      body: FutureBuilder<List<Insight>>(
+      body: FutureBuilder<ScreenData>(
         future: _future,
         builder: (context, snap) {
           if (snap.connectionState != ConnectionState.done) {
@@ -272,53 +289,71 @@ class _MirrorScreenState extends State<MirrorScreen> {
           if (snap.hasError) {
             return Center(child: Text('Ошибка базы: ${snap.error}'));
           }
-          final insights = snap.data ?? const <Insight>[];
-          if (insights.isEmpty) {
-            // Паспорт честности: пустое окно — это честная пустота
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'В этом окне возвращающихся тем нет.\n'
-                  'Это факт, а не оценка — узор появится вместе с записями.',
-                  textAlign: TextAlign.center,
-                ),
-              ),
-            );
-          }
+          final data = snap.data!;
+
+          // Всё рисуем всегда: инсайты (или честная пустота),
+          // блок «Что изменилось» и строка честности — экран живой целиком.
           return ListView(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(16),
             children: [
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(
-                  'Записей: $_total. '
-                  'Факты о повторах — без оценок и без рекомендаций.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ),
-              if (insights.length < 3)
+              Text('Записей в базе за всё время: ${data.total}',
+                  style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 16),
+              if (data.insights.isEmpty)
                 const Padding(
-                  padding: EdgeInsets.only(bottom: 8),
+                  padding: EdgeInsets.symmetric(vertical: 24),
                   child: Text(
-                    'Данных мало, паттерн может быть случайным '
-                    '(паспорт честности, ТЗ 4)',
-                    style: TextStyle(fontStyle: FontStyle.italic),
+                    'В окне $windowDays дней тем из заглушки не найдено.\n'
+                    'Это честная пустота: узора пока нет — не придумываем.\n'
+                    'Попользуйся ассистентом — здесь появятся факты.',
+                    style: TextStyle(fontSize: 14, height: 1.4),
                   ),
-                ),
-              for (final ins in insights)
-                Card(
-                  child: ListTile(
-                    title: Text('«${ins.topic}»'),
-                    subtitle: Text(
-                      '${ins.sessions} сессий из ${ins.daysWith} дней · '
-                      'возвращаемость ${ins.score.toStringAsFixed(2)} · '
-                      'последний раз ${(DateTime.now().difference(ins.lastSeen).inDays)} дн назад\n'
-                      '${ins.verdict}',
+                )
+              else
+                for (final ins in data.insights)
+                  Card(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    child: InkWell(
+                      onTap: () => _openSources(ins),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('«${ins.topic}»',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            const SizedBox(height: 4),
+                            Text(
+                              '${ins.sessions} сессий из ${ins.daysWith} дней, '
+                              'возвращаемость ${ins.score.toStringAsFixed(2)}',
+                            ),
+                            Text(
+                              'Последний раз: ${_fmtDate(ins.lastSeen)} · '
+                              'вероятностный вердикт: ${ins.verdict}',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
-                    isThreeLine: true,
-                    onTap: () => _openSources(ins), // тап → исходные записи
                   ),
+              const SizedBox(height: 8),
+              Text('Что изменилось',
+                  style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              if (data.deltas.isEmpty)
+                const Text('Пока нечего сравнивать: тема должна встретиться хотя бы в одном из двух окон.')
+              else
+                for (final d in data.deltas)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Text(d.text),
+                  ),
+              const SizedBox(height: 24),
+              if (data.insights.length < 3)
+                const Text(
+                  'Данных мало, паттерн может быть случайным (паспорт честности, ТЗ 4)',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
             ],
           );
