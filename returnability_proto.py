@@ -7,7 +7,9 @@ import sqlite3
 import statistics
 from datetime import datetime, timedelta
 
-DB_PATH = "assistant.db"  # поправь на путь к своей базе
+# Живая база ассистента (после разведки inspect_db.py).
+# Клон проекта: r"C:\Users\Boss\LLM-assistant-git\chat.db"
+DB_PATH = r"C:\Users\Boss\Documents\chat.db"
 
 # --- Честная заглушка: темы руками, пополнишь по ходу ---
 TOPICS = {
@@ -15,25 +17,42 @@ TOPICS = {
     "тревога":  ["тревог", "стресс", "не выспался", "перегружен"],
     "финансы":  ["деньги", "бюджет", "трат", "кредит"],
     "здоровье": ["спорт", "пробежк", "болит", "сон", "врач"],
+    "termux":   ["termux"],
+    "git":      ["git", "github", "коммит", "commit"],
 }
 
 WINDOW_DAYS = 30   # явное окно — из ТЗ 3.1
 
-# --- Параметры твоей схемы поправь под реальность ---
-# Сообщения: (id, created_at TEXT ISO "YYYY-MM-DDTHH:MM:SS", text TEXT)
-# Если session_id в базе нет — сессию соберём по разрыву времени:
+SESSION_GAP_MINUTES = 60  # сессию собираем по разрыву времени
 
-SESSION_GAP_MINUTES = 60
+
+def table_exists(db, name):
+    return db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)
+    ).fetchone() is not None
 
 
 def load_messages(db):
-    cur = db.execute("SELECT created_at, text FROM messages ORDER BY created_at ASC")
-    rows = cur.fetchall()
-    return [(datetime.fromisoformat(ts), (text or "").lower()) for ts, text in rows]
+    """
+    Чаты из таблицы chats: (timestamp ISO, user_text).
+    Плюс заметки из notes (title + summary), если таблица есть —
+    обе записи идут в общий поток (ТЗ 2: чат + заметки).
+    """
+    rows = []
+    cur = db.execute("SELECT timestamp, user_text FROM chats ORDER BY timestamp ASC")
+    for ts, text in cur.fetchall():
+        rows.append((datetime.fromisoformat(ts), (text or "").lower()))
+    if table_exists(db, "notes"):
+        cur = db.execute("SELECT created_at, title, summary FROM notes ORDER BY created_at ASC")
+        for ts, title, summary in cur.fetchall():
+            text = f"{title or ''} {summary or ''}".lower()
+            rows.append((datetime.fromisoformat(ts), text))
+    rows.sort(key=lambda r: r[0])
+    return rows
 
 
 def assign_sessions(msgs):
-    """Разбивает сообщения на сессии по разрыву SESSION_GAP_MINUTES."""
+    """Разбивает записи на сессии по разрыву SESSION_GAP_MINUTES."""
     sessions = []
     cur_id = 0
     prev = None
@@ -46,7 +65,7 @@ def assign_sessions(msgs):
 
 
 def topic_hits(msgs, sessions, keywords):
-    """Возвращает [(ts, session_id)] сообщений, где встретилась тема."""
+    """Возвращает [(ts, session_id)] записей, где встретилась тема."""
     return [
         (ts, sid)
         for (ts, text), sid in zip(msgs, sessions)
@@ -101,7 +120,9 @@ if __name__ == "__main__":
     sessions = assign_sessions(msgs)
     now = msgs[-1][0] if msgs else datetime.now()
 
-    print(f"Окно: {WINDOW_DAYS} дней, сообщений всего: {len(msgs)}\n")
+    print(f"База: {DB_PATH}")
+    print(f"Окно: {WINDOW_DAYS} дней, записей всего (чат + заметки): {len(msgs)}\n")
+
     ranked = []
     for name, keys in TOPICS.items():
         hits = topic_hits(msgs, sessions, keys)
