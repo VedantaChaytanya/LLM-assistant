@@ -46,7 +46,7 @@ class Assistant:
         self.timeout = timeout
 
     def _chat(self, messages, temperature=None):
-        payload = {"model": self.model, "messages": messages, "stream": False}
+        payload = {"model": self.model, "messages": messages, "stream": False, "keep_alive": "30m"}
         if temperature is not None:
             payload["options"] = {"temperature": temperature}
         resp = requests.post(self.url + "/api/chat", json=payload, timeout=self.timeout)
