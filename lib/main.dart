@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'notes_screen.dart';
+import 'mirror_main.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// URL бэкенда. Переопределяется при сборке:
@@ -33,18 +34,20 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       home: DefaultTabController(
-        length: 2,
+        length: 3,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('Мой LLM-ассистент'),
             bottom: const TabBar(tabs: [
               Tab(text: 'Чат'),
               Tab(text: 'Заметки'),
+              Tab(text: 'Зеркало'),
             ]),
           ),
           body: const TabBarView(children: [
             ChatScreen(backendUrl: kBackendUrl),
             NotesScreen(backendUrl: kBackendUrl),
+            const MirrorApp(),
           ]),
         ),
       ),
