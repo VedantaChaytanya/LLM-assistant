@@ -64,3 +64,6 @@ diary.md удалён как дубль roadmap.md (02.12).
 - [12] ask GigaCode: how MirrorApp launches now; close or restore.
 - [13] TTFT recheck after [10]; client 4.5-7s vs 3s target.
 - Order: 12,10,11,13.
+
+## 2026-12-05 — [12] закрыт
+Точка входа одна: lib/main.dart (sqfliteFfiInit, databaseFactoryFfi — строка 25, initMirrorPaths, runApp). MirrorApp — третья вкладка TabBar. Строка FFI-фабрики уже была в истории (коммит 0c8c491). analyze: базовые 4 issues.
