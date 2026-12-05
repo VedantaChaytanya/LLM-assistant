@@ -50,10 +50,14 @@ def _init_schema():
             )
         """)
         con.execute("""
-            CREATE TABLE IF NOT EXISTS notes (
+            DROP TABLE IF EXISTS notes
+        """)
+        con.execute("""
+            CREATE TABLE notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                text TEXT,
-                kind TEXT,
+                title TEXT,
+                category TEXT,
+                summary TEXT,
                 created_at TEXT
             )
         """)
