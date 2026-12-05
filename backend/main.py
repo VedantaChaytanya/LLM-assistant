@@ -6,11 +6,16 @@ LLM-ассистент: FastAPI-бэкенд с гибридным RAG.
 """
 
 import sqlite3
+import sys
 import time
 import os
 import requests
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+# py_llm/src на пути, чтобы backend мог импортировать db_schema
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "py_llm", "src"))
+from db_schema import init_schema
 
 DB_PATH = os.environ.get(
     "ASSISTANT_DB_PATH",
@@ -34,41 +39,9 @@ CONTEXT_LIMIT = 3   # сколько заметок максимум уходи�
 app = FastAPI(title="LLM Assistant API")
 
 
-def _init_schema():
-    """Создать таблицы, если ещё нет."""
-    con = sqlite3.connect(DB_PATH)
-    try:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS chats (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_text TEXT,
-                assistant_text TEXT,
-                timestamp TEXT,
-                latency_ms INTEGER,
-                status TEXT,
-                error_msg TEXT
-            )
-        """)
-        con.execute("""
-            DROP TABLE IF EXISTS notes
-        """)
-        con.execute("""
-            CREATE TABLE notes (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                title TEXT,
-                category TEXT,
-                summary TEXT,
-                created_at TEXT
-            )
-        """)
-        con.commit()
-    finally:
-        con.close()
-
-
 @app.on_event("startup")
 def _startup():
-    _init_schema()
+    init_schema(DB_PATH)
 
 
 class ChatRequest(BaseModel):

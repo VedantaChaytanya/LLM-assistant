@@ -5,6 +5,7 @@ import sqlite3
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from assistant import Assistant
+from db_schema import init_schema
 
 assistant = Assistant()
 
@@ -137,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    init_schema(DB_PATH)
     host, port = "127.0.0.1", 8123
     print(f"Сервер ассистента: http://{host}:{port}")
     print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, GET /notes. Ctrl+C — остановка.")
