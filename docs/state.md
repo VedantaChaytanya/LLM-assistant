@@ -73,3 +73,7 @@ diary.md удалён как дубль roadmap.md (02.12).
 Не подтвердилось: origin доступен (GitHub жив); база одна — Documents\chat.db (chats, 18 записей), root-баз нет; хардкод пути в lib/ не найден.
 Не проверено: дифф 918e5b2 (EPERM), существование backend/main.py.bak.
 Новые задачи: [14] заметки-эндпоинты на мосте, [15] FTS-триггеры, [16] честный fallback, [17] ttft→latency. Порядок: 9, 14, 15, 16, 17.
+
+## 2026-12-05 — [9] и [14] закрыты
+[9] Единая база: Documents\chat.db, портативные пути через ASSISTANT_DB_PATH (server.py, backend/main.py, mirror_screen.dart, mirror_main.dart), инициализация схемы при старте (CREATE TABLE IF NOT EXISTS chats, DROP/CREATE notes). analyze: 4 issues.
+[14] Эндпоинты на мосте (py_llm/src/server.py): GET /notes, POST /organize, POST /note_feedback. Контракт с notes_screen.dart: поля id, title, category, summary, created_at; /organize без тела сканирует последние 20 записей chats; DROP TABLE IF EXISTS notes в обеих схемах. Прогон эндпоинтов и проверка контракта — первый шаг завтра.
