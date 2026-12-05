@@ -38,3 +38,29 @@ diary.md удалён как дубль roadmap.md (02.12).
   qwen-organize (копии 1.5b с промптами), qwen2.5:3b и 7B — не запускать
 - Замеры 02.12: холодный старт ~25 с (консоль), прогретый ~1,9 с;
   из клиента ~4,5–7 с; порог TTFT ≤ 3 с пока не достигнут
+
+## 05.12.2026
+- [9] ЗАКРЫТ: живая база — Documents\chat.db; корневые chat.db (1 запись от 25.11) и assistant.db удалены; путь main.py на Documents — в шаге [7].
+
+## 05.12.2026 (diagnostika latentnosti)
+- Top-latency in Documents\chat.db: 33,5 s (voros 7 simbv.), 30,0 s (41), 21,0 s (35), 19,5 s (6), 16,9 s (103).
+- Vobrosy NS korreliuujt s dlinoi voprosa: 33,5 s i 19,5 s na rovnyx zaprosach. Gipoteza "dolgaya generatsiya" otverguta.
+- Pattern: vplesk vputri sessii (02.12: 7 s v 20:03, 30 s v 20:05, 6 s v 20:06) - pohoje na perezaruzku modeli (keep_alive), a ne na generatsiyu.
+- 8 iz 19 zapisey bez latency_ms (KFALT) - ranhnee zapisi ne logirovali metriku.
+- Rezoluciea: keep_alive v server.py (uvelitchit/-go libo postaviti specificieskij), proverka starta. V assigment Gigacodu NS vhodit - server.py v spiske zapretov.
+
+## 05.12.2026 latency diag
+- Top: 33.5s (7 chars), 30.0s (41), 21.0s (35), 19.5s (6), 16.9s (103).
+- Spikes on short prompts -> not generation. Mid-session burst (02.12: 7s -> 30s -> 6s) -> model reload (keep_alive), not long output.
+- 8/19 rows have latency_ms NULL (early builds did not log it).
+- Fix: set keep_alive in server.py. Server.py is OUTSIDE GigaCode task (v0.3 separate step).
+## 05.12.2026 giga acceptance
+- Accepted: portable paths via path_provider (mirror_main), async init (main.dart), 120s timeouts (assistant_api).
+- pubspec untouched; pub get ok; analyze: 4 issues all baseline (flutter_lints absent from pubspec - preexisting, fix in v0.3).
+- Open: mirror entry point removed - ask how MirrorApp launches now.
+## 05.12.2026 roadmap v0.3
+- [10] keep_alive in server.py, fix 30s reloads; check: prompt,10min pause,prompt - second not 30s. Not GigaCode task.
+- [11] flutter_lints into pubspec; may flag old code, do gradually.
+- [12] ask GigaCode: how MirrorApp launches now; close or restore.
+- [13] TTFT recheck after [10]; client 4.5-7s vs 3s target.
+- Order: 12,10,11,13.
