@@ -6,18 +6,19 @@ def init_schema(db_path: str) -> None:
     """Создать таблицы, если ещё нет. Вызывать один раз при старте процесса."""
     con = sqlite3.connect(db_path)
     try:
-        con.execute("DROP TABLE IF EXISTS chats")
-        con.execute("DROP TABLE IF EXISTS notes")
         con.execute("""
-            CREATE TABLE chats (
+            CREATE TABLE IF NOT EXISTS chats (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_text TEXT,
                 assistant_text TEXT,
-                created_at TEXT
+                timestamp TEXT,
+                latency_ms INTEGER,
+                status TEXT,
+                error_msg TEXT
             )
         """)
         con.execute("""
-            CREATE TABLE notes (
+            CREATE TABLE IF NOT EXISTS notes (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT,
                 category TEXT,
