@@ -67,3 +67,9 @@ diary.md удалён как дубль roadmap.md (02.12).
 
 ## 2026-12-05 — [12] закрыт
 Точка входа одна: lib/main.dart (sqfliteFfiInit, databaseFactoryFfi — строка 25, initMirrorPaths, runApp). MirrorApp — третья вкладка TabBar. Строка FFI-фабрики уже была в истории (коммит 0c8c491). analyze: базовые 4 issues.
+
+## 2026-12-05 — разведка по разбору суперагента
+Подтверждено: заметки декоративны (404 на /notes, /organize, /note_feedback; таблицы notes нет; assistant_api.dart не импортируется), _isSending никогда не существовала, roadmap.md заменён дневником (2544c12), requirements.txt нет.
+Не подтвердилось: origin доступен (GitHub жив); база одна — Documents\chat.db (chats, 18 записей), root-баз нет; хардкод пути в lib/ не найден.
+Не проверено: дифф 918e5b2 (EPERM), существование backend/main.py.bak.
+Новые задачи: [14] заметки-эндпоинты на мосте, [15] FTS-триггеры, [16] честный fallback, [17] ttft→latency. Порядок: 9, 14, 15, 16, 17.

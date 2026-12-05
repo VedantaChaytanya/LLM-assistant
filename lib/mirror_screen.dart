@@ -5,11 +5,12 @@
 // Запуск: flutter run -d windows -t lib\mirror_main.dart
 // Зависимость: sqflite_common_ffi (уже добавлена через flutter pub add)
 
-import 'package:flutter/material.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'dart:async';
 
-// --- Конфиг (правь под себя) ---
-const String dbPath = r'C:\Users\Boss\Documents\chat.db';
+import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 const int windowDays = 30;          // явное окно — ТЗ 3.1
 const int sessionGapMinutes = 60;   // сессия по разрыву времени
 
@@ -86,7 +87,9 @@ class ScreenData {
 // --- Загрузка из базы (схема после разведки inspect_db.py) ---
 
 Future<List<Rec>> loadRecords() async {
-  final db = await openDatabase(dbPath, readOnly: true);
+  final dir = await getApplicationDocumentsDirectory();
+  final db = await openDatabase(
+      path.join(dir.path, 'chat.db'), readOnly: true);
   final out = <Rec>[];
   final chats = await db.query('chats',
       columns: ['timestamp', 'user_text'], orderBy: 'timestamp ASC');
