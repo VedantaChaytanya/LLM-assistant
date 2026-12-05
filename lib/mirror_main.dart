@@ -2,16 +2,25 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 import 'package:sqlite3/sqlite3.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'mirror_screen.dart';
 
 // ---------- шаг 5: напоминания ----------
 const int kSilenceDays = 7; // порог тишины в днях
-final File kSettingsFile = File(r'C:\Users\Boss\Documents\mirror_settings.json');
-// список заглушек — держи его тем же, что и на экране зеркала
 const List<String> kStubTopics = ['работа', 'git', 'termux', 'проект'];
+
+String? _appDocsPath; // заполняется в main()
+File get _settingsFile {
+  if (_appDocsPath == null) throw StateError('not initialized');
+  return File(path.join(_appDocsPath!, 'mirror_settings.json'));
+}
+String get _dbPath {
+  if (_appDocsPath == null) throw StateError('not initialized');
+  return path.join(_appDocsPath!, 'chat.db');
+}
 
 class ReturningTopic {
   ReturningTopic(this.topic, this.gapDate, this.sampleText);
@@ -21,22 +30,22 @@ class ReturningTopic {
 }
 
 Map<String, dynamic> _readSettings() {
-  if (!kSettingsFile.existsSync()) return {};
+  if (!_settingsFile.existsSync()) return {};
   try {
-    return jsonDecode(kSettingsFile.readAsStringSync()) as Map<String, dynamic>;
+    return jsonDecode(_settingsFile.readAsStringSync()) as Map<String, dynamic>;
   } catch (_) {
     return {};
   }
 }
 
 void _writeSettings(Map<String, dynamic> map) {
-  kSettingsFile.writeAsStringSync(jsonEncode(map));
+  _settingsFile.writeAsStringSync(jsonEncode(map));
 }
 
 /// Темы, которые молчали >= silenceDays и вернулись новой записью.
 /// Возвращает дату и текст записи «до молчания» — она и есть зацепка.
 List<ReturningTopic> findReturningTopics(int silenceDays) {
-  final db = sqlite3.open(r'C:\Users\Boss\Documents\chat.db');
+  final db = sqlite3.open(_dbPath);
   final rows =
       db.select('SELECT timestamp, user_text FROM chats ORDER BY timestamp');
   db.dispose();
@@ -68,12 +77,13 @@ List<ReturningTopic> findReturningTopics(int silenceDays) {
   return result;
 }
 
-// ---------- запуск ----------
-void main() {
-  sqfliteFfiInit();
-  databaseFactory = databaseFactoryFfi;
-  runApp(const MirrorApp());
+/// Вызвать из main.dart перед runApp() — единственная точка инициализации.
+Future<void> initMirrorPaths() async {
+  _appDocsPath = (await getApplicationDocumentsDirectory()).path;
 }
+
+// ---------- запуск ----------
+// Инициализация sqflite и путей — в main.dart (единственная точка).
 
 class MirrorApp extends StatelessWidget {
   const MirrorApp({super.key});

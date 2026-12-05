@@ -20,9 +20,10 @@ const String kBackendUrl = String.fromEnvironment(
 /// Таймаут одного запроса к /api/chat.
 const Duration kChatTimeout = Duration(seconds: 120);
 
-void main() {
+Future<void> main() async {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
+  await initMirrorPaths();
   runApp(const MyApp());
 }
 
