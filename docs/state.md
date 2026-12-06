@@ -77,3 +77,23 @@ diary.md удалён как дубль roadmap.md (02.12).
 ## 2026-12-05 — [9] и [14] закрыты
 [9] Единая база: Documents\chat.db, портативные пути через ASSISTANT_DB_PATH (server.py, backend/main.py, mirror_screen.dart, mirror_main.dart), инициализация схемы при старте (CREATE TABLE IF NOT EXISTS chats, DROP/CREATE notes). analyze: 4 issues.
 [14] Эндпоинты на мосте (py_llm/src/server.py): GET /notes, POST /organize, POST /note_feedback. Контракт с notes_screen.dart: поля id, title, category, summary, created_at; /organize без тела сканирует последние 20 записей chats; DROP TABLE IF EXISTS notes в обеих схемах. Прогон эндпоинтов и проверка контракта — первый шаг завтра.
+# Состояние проекта — 2026-12-06
+
+Цель: локальный LLM-ассистент с гибридным RAG (FastAPI + Ollama, qwen-семейство).
+
+Закрыто:
+- Единая схема init_schema без DROP, chats сохраняет историю (49f5d2a).
+- Контракт /organize с extract_note исправлен, JSON-режим для extract-вызовов.
+- Живой прогон: POST /organize → inserted: 10 из 18 реплик, notes наполнены,
+  история chats = 18 цела.
+
+Известные ограничения:
+- Дубли заметок: organize сканирует весь chats без учёта «уже извлечено».
+  Лечение — поле source_chat_id в notes на этапе FTS.
+- Прямой POST /api/extract не проверен из-за медленной машины (таймаут Ollama).
+  Проверить при свободных ресурсах.
+
+Дальше:
+- [15] FTS-полнотекстовый поиск по notes и chats, триггеры в обеих схемах.
+- [16], [17] — телеметрия и миграция таймингов.
+Висяки: дифф 918e5b2 (EPERM), backend/main.py.bak.
