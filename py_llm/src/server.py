@@ -2,6 +2,7 @@
 import json
 import os
 import sqlite3
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from assistant import Assistant
@@ -74,13 +75,13 @@ class Handler(BaseHTTPRequestHandler):
             if text:
                 # Обрабатываем только переданный текст
                 result = assistant.extract_note(text)
-                if not result.get("ok", True):
-                    return self._send({"ok": False, "reason": result.get("reason", "заметка не выделена")})
+                if not result.get("should_extract"):
+                    return self._send({"inserted": 0})
                 try:
                     con = sqlite3.connect(DB_PATH)
-                    cur = con.execute(
+                    con.execute(
                         "INSERT INTO notes (title, category, summary, created_at) VALUES (?, ?, ?, ?)",
-                        (result["text"], result.get("kind", "extracted"), result["text"], result["created_at"]),
+                        (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat()),
                     )
                     con.commit()
                     con.close()
@@ -99,12 +100,12 @@ class Handler(BaseHTTPRequestHandler):
                     inserted = 0
                     for (user_text,) in rows:
                         result = assistant.extract_note(user_text)
-                        if result.get("ok", True):
+                        if result.get("should_extract"):
                             try:
                                 con = sqlite3.connect(DB_PATH)
                                 con.execute(
                                     "INSERT INTO notes (title, category, summary, created_at) VALUES (?, ?, ?, ?)",
-                                    (result["text"], result.get("kind", "extracted"), user_text, result["created_at"]),
+                                    (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat()),
                                 )
                                 con.commit()
                                 con.close()

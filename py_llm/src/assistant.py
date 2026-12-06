@@ -34,7 +34,8 @@ EXTRACT_SYSTEM = (
     'Реплика: "Меня бесит, что постоянно прерывают" → {"should_extract": false}\n'
     "Ответь строго одним JSON-объектом без пояснений.\n"
     'Для извлечения: {"should_extract": true, "title": "...", "tags": ["..."], "summary": "..."}\n'
-    'Для отказа: {"should_extract": false}'
+    'Для отказа: {"should_extract": false}\n'
+    "ОТВЕЧАЙ ТОЛЬКО валидным JSON без какого-либо текста до или после. Если реплика не стоит сохранения — ответь {\"should_extract\": false}."
 )
 
 
@@ -45,10 +46,12 @@ class Assistant:
         self.model = model
         self.timeout = timeout
 
-    def _chat(self, messages, temperature=None):
+    def _chat(self, messages, temperature=None, format_=None):
         payload = {"model": self.model, "messages": messages, "stream": False, "keep_alive": "30m"}
         if temperature is not None:
             payload["options"] = {"temperature": temperature}
+        if format_ is not None:
+            payload["format"] = format_
         resp = requests.post(self.url + "/api/chat", json=payload, timeout=self.timeout)
         resp.raise_for_status()
         return resp.json().get("message", {}).get("content", "").strip()
@@ -71,7 +74,7 @@ class Assistant:
             raw = self._chat([
                 {"role": "system", "content": EXTRACT_SYSTEM},
                 {"role": "user", "content": text},
-            ], temperature=0.2)
+            ], temperature=0.2, format_="json")
             match = re.search(r"\{.*\}", raw, re.DOTALL)
             if not match:
                 return {"should_extract": False, "raw": raw[:200]}
