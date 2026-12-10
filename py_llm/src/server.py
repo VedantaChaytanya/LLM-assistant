@@ -4,6 +4,7 @@ import os
 import sqlite3
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from urllib.parse import unquote
 
 from assistant import Assistant
 from db_schema import init_schema
@@ -51,6 +52,41 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
 
+        if self.path.startswith("/search"):
+            idx = self.path.find("?q=")
+            if idx == -1:
+                return self._send({"error": "нужен параметр q"}, 400)
+            q = unquote(self.path[idx + 3:])
+            if not q:
+                return self._send({"error": "нужен параметр q"}, 400)
+            # Экранируем двойные кавычки для FTS MATCH
+            q_escaped = q.replace('"', '""')
+            try:
+                con = sqlite3.connect(DB_PATH)
+                results = []
+                note_rows = con.execute(
+                    "SELECT n.id, n.title, n.summary FROM notes_fts f "
+                    "JOIN notes n ON n.id = f.rowid "
+                    "WHERE notes_fts MATCH ? "
+                    "ORDER BY bm25(notes_fts) LIMIT 10",
+                    (q_escaped,),
+                ).fetchall()
+                for r in note_rows:
+                    results.append({"id": r[0], "title": r[1], "summary": r[2], "source": "note"})
+                chat_rows = con.execute(
+                    "SELECT c.id, c.user_text FROM chats_fts f "
+                    "JOIN chats c ON c.id = f.rowid "
+                    "WHERE chats_fts MATCH ? "
+                    "ORDER BY bm25(chats_fts) LIMIT 10",
+                    (q_escaped,),
+                ).fetchall()
+                for r in chat_rows:
+                    results.append({"id": r[0], "title": None, "summary": r[1], "source": "chat"})
+                con.close()
+                return self._send(results)
+            except Exception as e:
+                return self._send({"error": str(e)}, 500)
+
         return self._send({"error": "неизвестный путь"}, 404)
 
     def do_POST(self):
@@ -73,15 +109,15 @@ class Handler(BaseHTTPRequestHandler):
                 text = data["text"]
 
             if text:
-                # Обрабатываем только переданный текст
+                # Обрабатываем только переданный текст (без source_chat_id)
                 result = assistant.extract_note(text)
                 if not result.get("should_extract"):
                     return self._send({"inserted": 0})
                 try:
                     con = sqlite3.connect(DB_PATH)
                     con.execute(
-                        "INSERT INTO notes (title, category, summary, created_at) VALUES (?, ?, ?, ?)",
-                        (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat()),
+                        "INSERT INTO notes (title, category, summary, created_at, source_chat_id) VALUES (?, ?, ?, ?, ?)",
+                        (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat(), None),
                     )
                     con.commit()
                     con.close()
@@ -93,26 +129,35 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     con = sqlite3.connect(DB_PATH)
                     rows = con.execute(
-                        "SELECT user_text FROM chats ORDER BY id DESC LIMIT 20"
+                        "SELECT id, user_text FROM chats ORDER BY id DESC LIMIT 20"
                     ).fetchall()
-                    con.close()
 
                     inserted = 0
-                    for (user_text,) in rows:
+                    skipped = 0
+                    for chat_id, user_text in rows:
+                        # Дедуп: если заметка с этим source_chat_id уже есть — пропускаем
+                        existing = con.execute(
+                            "SELECT 1 FROM notes WHERE source_chat_id = ?",
+                            (chat_id,),
+                        ).fetchone()
+                        if existing:
+                            skipped += 1
+                            continue
+
                         result = assistant.extract_note(user_text)
                         if result.get("should_extract"):
                             try:
-                                con = sqlite3.connect(DB_PATH)
                                 con.execute(
-                                    "INSERT INTO notes (title, category, summary, created_at) VALUES (?, ?, ?, ?)",
-                                    (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat()),
+                                    "INSERT INTO notes (title, category, summary, created_at, source_chat_id) VALUES (?, ?, ?, ?, ?)",
+                                    (result.get("title", ""), "заметка", result.get("summary", ""), datetime.now().isoformat(), chat_id),
                                 )
                                 con.commit()
-                                con.close()
                                 inserted += 1
                             except Exception:
+                                con.rollback()
                                 pass
-                    return self._send({"inserted": inserted})
+                    con.close()
+                    return self._send({"inserted": inserted, "skipped": skipped})
                 except Exception as e:
                     return self._send({"error": str(e)}, 500)
 
@@ -142,5 +187,5 @@ if __name__ == "__main__":
     init_schema(DB_PATH)
     host, port = "127.0.0.1", 8123
     print(f"Сервер ассистента: http://{host}:{port}")
-    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, GET /notes. Ctrl+C — остановка.")
+    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, GET /notes, GET /search?q=...")
     HTTPServer((host, port), Handler).serve_forever()
