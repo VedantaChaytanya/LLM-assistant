@@ -1,6 +1,7 @@
 """Локальный HTTP-сервер: мост между Flutter-клиентом и ядром ассистента."""
 import json
 import os
+import re
 import sqlite3
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -84,6 +85,61 @@ class Handler(BaseHTTPRequestHandler):
                     results.append({"id": r[0], "title": None, "summary": r[1], "source": "chat"})
                 con.close()
                 return self._send(results)
+            except Exception as e:
+                return self._send({"error": str(e)}, 500)
+
+        if self.path.startswith("/digest"):
+            idx = self.path.find("?date=")
+            if idx == -1:
+                date = datetime.now().strftime("%Y-%m-%d")
+            else:
+                date = unquote(self.path[idx + 6:])
+                if not re.match(r"^\d{4}-\d{2}-\d{2}$", date):
+                    return self._send({"error": "неверный формат даты, нужен YYYY-MM-DD"}, 400)
+
+            try:
+                con = sqlite3.connect(DB_PATH)
+                rows = con.execute(
+                    "SELECT id, title, summary, source_chat_id FROM notes "
+                    "WHERE created_at LIKE ? ORDER BY id",
+                    (date + "%",),
+                ).fetchall()
+                con.close()
+
+                if not rows:
+                    return self._send({"date": date, "notes_count": 0, "digest": "Заметок за эту дату нет"})
+
+                blocks = []
+                for note_id, title, summary, source_chat_id in rows:
+                    line = f"{title} — {summary}"
+                    if source_chat_id is not None:
+                        con = sqlite3.connect(DB_PATH)
+                        chat_row = con.execute(
+                            "SELECT user_text FROM chats WHERE id = ?",
+                            (source_chat_id,),
+                        ).fetchone()
+                        con.close()
+                        if chat_row:
+                            line += f"\n  источник: {chat_row[0][:300]}"
+                    blocks.append(line)
+
+                prompt_text = "\n\n".join(blocks)
+                digest_prompt = (
+                    "Ты — ассистент, составляющий краткую сводку дня по заметкам.\n"
+                    "На основе следующих заметок составь краткую сводку дня из 3–5 пунктов списком.\n\n"
+                    f"Заметки:\n{prompt_text}\n\n"
+                    "Ответь списком из 3–5 кратких пунктов на русском языке."
+                )
+                digest_result = assistant._chat(
+                    [{"role": "user", "content": digest_prompt}],
+                    temperature=0.3,
+                )
+
+                return self._send({
+                    "date": date,
+                    "notes_count": len(rows),
+                    "digest": digest_result,
+                })
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
 
