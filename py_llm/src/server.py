@@ -5,6 +5,7 @@ import re
 import sqlite3
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from time import perf_counter
 from urllib.parse import unquote
 
 from assistant import Assistant
@@ -107,7 +108,7 @@ class Handler(BaseHTTPRequestHandler):
                 con.close()
 
                 if not rows:
-                    return self._send({"date": date, "notes_count": 0, "digest": "Заметок за эту дату нет"})
+                    return self._send({"date": date, "notes_count": 0, "digest": "Заметок за эту дату нет", "elapsed_ms": 0})
 
                 blocks = []
                 for note_id, title, summary, source_chat_id in rows:
@@ -130,15 +131,20 @@ class Handler(BaseHTTPRequestHandler):
                     f"Заметки:\n{prompt_text}\n\n"
                     "Ответь списком из 3–5 кратких пунктов на русском языке."
                 )
+                t0 = perf_counter()
                 digest_result = assistant._chat(
                     [{"role": "user", "content": digest_prompt}],
                     temperature=0.3,
                 )
+                t1 = perf_counter()
+                elapsed_ms = round((t1 - t0) * 1000)
+                print(f"[timings] /digest: {elapsed_ms} ms")
 
                 return self._send({
                     "date": date,
                     "notes_count": len(rows),
                     "digest": digest_result,
+                    "elapsed_ms": elapsed_ms,
                 })
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
@@ -166,9 +172,13 @@ class Handler(BaseHTTPRequestHandler):
 
             if text:
                 # Обрабатываем только переданный текст (без source_chat_id)
+                t0 = perf_counter()
                 result = assistant.extract_note(text)
+                t1 = perf_counter()
+                elapsed_ms = round((t1 - t0) * 1000)
                 if not result.get("should_extract"):
-                    return self._send({"inserted": 0})
+                    print(f"[timings] /organize: {elapsed_ms} ms")
+                    return self._send({"inserted": 0, "elapsed_ms": elapsed_ms})
                 try:
                     con = sqlite3.connect(DB_PATH)
                     con.execute(
@@ -177,7 +187,8 @@ class Handler(BaseHTTPRequestHandler):
                     )
                     con.commit()
                     con.close()
-                    return self._send({"inserted": 1})
+                    print(f"[timings] /organize: {elapsed_ms} ms")
+                    return self._send({"inserted": 1, "elapsed_ms": elapsed_ms})
                 except Exception as e:
                     return self._send({"error": str(e)}, 500)
             else:
@@ -190,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
 
                     inserted = 0
                     skipped = 0
+                    total_ms = 0
                     for chat_id, user_text in rows:
                         # Дедуп: если заметка с этим source_chat_id уже есть — пропускаем
                         existing = con.execute(
@@ -200,7 +212,10 @@ class Handler(BaseHTTPRequestHandler):
                             skipped += 1
                             continue
 
+                        t0 = perf_counter()
                         result = assistant.extract_note(user_text)
+                        t1 = perf_counter()
+                        total_ms += round((t1 - t0) * 1000)
                         if result.get("should_extract"):
                             try:
                                 con.execute(
@@ -212,8 +227,9 @@ class Handler(BaseHTTPRequestHandler):
                             except Exception:
                                 con.rollback()
                                 pass
+                    print(f"[timings] /organize: {total_ms} ms")
                     con.close()
-                    return self._send({"inserted": inserted, "skipped": skipped})
+                    return self._send({"inserted": inserted, "skipped": skipped, "elapsed_ms": total_ms})
                 except Exception as e:
                     return self._send({"error": str(e)}, 500)
 
