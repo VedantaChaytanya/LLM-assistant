@@ -66,3 +66,5 @@ check_db2.py
 *.sqlite3
 .env
 __pycache__/
+.gigacode/
+.gigacode_vsc/
