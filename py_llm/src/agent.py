@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import time
+from datetime import date
 
 import requests
 
@@ -57,9 +58,16 @@ SYSTEM_PROMPT = (
     "1. get_notes — получить список всех заметок. Аргументов нет.\n"
     "2. search_notes — полнотекстовый поиск по заметкам и чатам. Аргумент: q (строка, запрос).\n"
     "3. get_digest — сводка дня по заметкам. Аргумент: date (YYYY-MM-DD, необязательно).\n\n"
+    "Примеры.\n"
+    "Вызов инструмента:\n"
+    '{"tool": "get_digest", "arguments": {}}\n'
+    "Финальный ответ:\n"
+    '{"answer": "<краткий ответ по данным из результата инструмента>"}\n\n'
     "Правила:\n"
     "- Если нужен инструмент, ответь ТОЛЬКО JSON-объектом:\n"
     '  {"tool": "имя_инструмента", "arguments": {"ключ": "значение"}}\n'
+    "- Имя инструмента пиши ВНУТРИ JSON в поле tool. Никогда не называй инструмент вне JSON.\n"
+    "- В поле answer пиши свой ответ на основе РЕЗУЛЬТАТА инструмента. Не выдумывай и не копируй примеры.\n"
     "- Если достаточно информации для ответа — ответь ТОЛЬКО JSON-объектом:\n"
     '  {"answer": "текст ответа"}\n'
     "- Не задавай вопросов пользователю, используй только инструменты.\n"
@@ -87,10 +95,10 @@ def call_tool(name: str, arguments: dict) -> str:
         return json.dumps(resp.json(), ensure_ascii=False, indent=2)
 
     if name == "get_digest":
-        date = arguments.get("date", "")
+        d = arguments.get("date", "")
         url = f"{SERVER_URL}/digest"
-        if date:
-            url += f"?date={requests.utils.quote(date)}"
+        if d:
+            url += f"?date={requests.utils.quote(d)}"
         resp = requests.get(url, timeout=TIMEOUT)
         resp.raise_for_status()
         return json.dumps(resp.json(), ensure_ascii=False, indent=2)
@@ -103,6 +111,16 @@ def validate_arguments(tool_name: str, arguments: dict) -> str | None:
     tool_schema = next((t for t in TOOLS if t["name"] == tool_name), None)
     if not tool_schema:
         return f"неизвестный инструмент: {tool_name}"
+
+    # Защита от date-галлюцинации
+    if tool_name == "get_digest":
+        d = arguments.get("date", "")
+        if d:
+            m = re.fullmatch(r"\d{4}-\d{2}-\d{2}", d)
+            if not m or not ("2026-11-01" <= d <= date.today().isoformat()):
+                return ("дата вне диапазона истории проекта (история начинается "
+                        "2026-11-01). Не выдумывай дату: для «сегодня» вызывай "
+                        "get_digest без аргумента date")
 
     required = tool_schema.get("parameters", {}).get("required", [])
     for field in required:
@@ -163,9 +181,15 @@ def run_agent(user_query: str, max_steps: int = MAX_STEPS) -> dict:
     Returns:
         dict с полями answer, steps, tool_calls.
     """
+    system_text = SYSTEM_PROMPT.replace("{max_steps}", str(max_steps))
+    system_text += (
+        f"\n\nСегодняшняя дата: {date.today().isoformat()}. "
+        "Если пользователь спрашивает про «сегодня», вызывай get_digest БЕЗ аргумента date — "
+        "сервер сам подставит текущую дату. Дату указывай, только если пользователь назвал её явно."
+    )
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT.replace("{max_steps}", str(max_steps))},
-        {"role": "user", "content": user_query},
+        {"role": "system", "content": system_text},
+        {"role": "user", "content": user_query + f" (Сегодня {date.today().isoformat()})"},
     ]
 
     steps = 0
@@ -188,6 +212,7 @@ def run_agent(user_query: str, max_steps: int = MAX_STEPS) -> dict:
             resp = requests.post(f"{OLLAMA_URL}/api/chat", json=payload, timeout=TIMEOUT)
             resp.raise_for_status()
             raw = resp.json().get("message", {}).get("content", "").strip()
+            print(f"[agent] шаг {steps}: ответ модели: {raw[:300]}")
         except requests.RequestException as e:
             error_msg = f"Ошибка вызова модели: {e}"
             print(f"[agent] {error_msg}")
