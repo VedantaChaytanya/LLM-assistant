@@ -164,6 +164,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"error": "нужен текст в поле 'text'"}, 400)
             return self._send(assistant.extract_note(data["text"]))
 
+        if self.path == "/warmup":
+            try:
+                t0 = perf_counter()
+                assistant._chat([{"role": "user", "content": "warmup"}])
+                t1 = perf_counter()
+                elapsed_ms = round((t1 - t0) * 1000)
+                print(f"[timings] /warmup: {elapsed_ms} ms")
+                return self._send({"ok": True, "elapsed_ms": elapsed_ms})
+            except Exception as e:
+                return self._send({"error": str(e)}, 500)
+
         if self.path == "/organize":
             data = self._read_json()
             text = None
@@ -259,5 +270,5 @@ if __name__ == "__main__":
     init_schema(DB_PATH)
     host, port = "127.0.0.1", 8123
     print(f"Сервер ассистента: http://{host}:{port}")
-    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, GET /notes, GET /search?q=...")
+    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, POST /warmup, GET /notes, GET /search?q=...")
     HTTPServer((host, port), Handler).serve_forever()

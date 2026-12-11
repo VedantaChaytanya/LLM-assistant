@@ -1,5 +1,6 @@
 ﻿"""Ядро ассистента: обращение к Ollama с fallback-ответом и извлечением заметок."""
 import json
+import os
 import re
 import time
 
@@ -7,6 +8,7 @@ import requests
 
 OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen-fast"
+DEFAULT_KEEP_ALIVE = os.environ.get("ASSISTANT_KEEP_ALIVE", "30m")
 
 EXTRACT_SYSTEM = (
     "Ты классификатор реплик личного журнала. Реши, стоит ли сохранить реплику как заметку.\n"
@@ -47,7 +49,7 @@ class Assistant:
         self.timeout = timeout
 
     def _chat(self, messages, temperature=None, format_=None):
-        payload = {"model": self.model, "messages": messages, "stream": False, "keep_alive": "30m"}
+        payload = {"model": self.model, "messages": messages, "stream": False, "keep_alive": DEFAULT_KEEP_ALIVE}
         if temperature is not None:
             payload["options"] = {"temperature": temperature}
         if format_ is not None:
