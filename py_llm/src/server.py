@@ -12,6 +12,7 @@ from assistant import Assistant
 from db_schema import init_schema
 from embedder import embed_texts
 from vec_search import search_by_vector
+from search_hybrid import hybrid_search, _sanitize_fts
 
 assistant = Assistant()
 
@@ -63,20 +64,25 @@ class Handler(BaseHTTPRequestHandler):
             q = unquote(self.path[idx + 3:])
             if not q:
                 return self._send({"error": "нужен параметр q"}, 400)
-            # Экранируем двойные кавычки для FTS MATCH
-            q_escaped = q.replace('"', '""')
             try:
-                con = sqlite3.connect(DB_PATH)
+                # Гибридный поиск по заметкам (FTS + векторы)
+                note_results = hybrid_search(q, top_k=10)
                 results = []
-                note_rows = con.execute(
-                    "SELECT n.id, n.title, n.summary FROM notes_fts f "
-                    "JOIN notes n ON n.id = f.rowid "
-                    "WHERE notes_fts MATCH ? "
-                    "ORDER BY bm25(notes_fts) LIMIT 10",
-                    (q_escaped,),
-                ).fetchall()
-                for r in note_rows:
-                    results.append({"id": r[0], "title": r[1], "summary": r[2], "source": "note"})
+                for nr in note_results:
+                    results.append({
+                        "id": nr["id"],
+                        "title": nr["title"],
+                        "summary": nr["summary"],
+                        "score": nr["score"],
+                        "similarity": nr.get("similarity"),
+                        "channels": nr["channels"],
+                        "source": "note",
+                    })
+                # FTS-поиск по чатам (векторного индекса для чатов нет)
+                # Санитизация: убираем спецсимволы FTS5, которые ломают MATCH
+                q_chat = _sanitize_fts(q)
+                q_escaped = q_chat.replace('"', '""')
+                con = sqlite3.connect(DB_PATH)
                 chat_rows = con.execute(
                     "SELECT c.id, c.user_text FROM chats_fts f "
                     "JOIN chats c ON c.id = f.rowid "
@@ -84,10 +90,17 @@ class Handler(BaseHTTPRequestHandler):
                     "ORDER BY bm25(chats_fts) LIMIT 10",
                     (q_escaped,),
                 ).fetchall()
+                con.close()
                 for r in chat_rows:
                     results.append({"id": r[0], "title": None, "summary": r[1], "source": "chat"})
-                con.close()
                 return self._send(results)
+            except sqlite3.OperationalError as e:
+                err_msg = str(e)
+                if "fts5" in err_msg.lower():
+                    return self._send(
+                        {"error": f"ошибка FTS-запроса: {err_msg}"}, 400
+                    )
+                return self._send({"error": str(e)}, 500)
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
 

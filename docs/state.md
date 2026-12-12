@@ -139,5 +139,15 @@ diary.md удалён как дубль roadmap.md (02.12).
 - Слои не смешаны: server.py парсит запрос → вызывает search_by_vector() → один SELECT текстов по id.
 - Дальше: шаг 3 — гибридный поиск (FTS + векторы) в справке ассистента.
 
+## 2026-12-12 — [21.1] шаг 3 закрыт
+[21.1] шаг 3 — гибридный поиск (FTS + векторы) в GET /search: сделано.
+- search_hybrid.py: FTS-канал + вектор-канал, сведение по id, буст 2.0 для "both";
+- server.py GET /search: заметки → hybrid_search, чаты → FTS-only;
+- деградация: Ollama недоступна → FTS-only, лог [search_hybrid], сервер жив;
+- веха 1 полностью закрыта: FTS [15] + вектор [21] + API [21.1] шаг 2 + гибридное сведение шаг 3.
+- багфикс №1: векторный канал (`except Exception` вместо `RuntimeError`), FTS-санитизация спецсимволов, поле `similarity` в ответе.
+- багфикс №2: vector-only заметки теперь с text (единый SELECT по всем id); _sanitize_fts() на FTS-чатах; расширенный regex спецсимволов.
+- багфикс №3: FTS-нормировка `abs(bm25)/(1+abs(bm25))` → шкала [0,1), порядок корректен.
+
 ## 2026-12-12 — [22] подготовительная
 Интегрирована архитектура агентного контура (docs/architecture_ramayana_agents (1).md) в план: веха 2 — Guard_Indra → Mentor_Gods → Oracle_Agni → Stamp_Rama → Arbiter_Rama + Sentinel_Jatayu → полный контур. Детали — в plan_py_llm.md «Веха 2: агентный контур».
