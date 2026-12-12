@@ -105,5 +105,26 @@ def init_schema(db_path: str) -> None:
             SELECT id, user_text FROM chats
         """)
         con.commit()
+
+        # ---- note_vectors: векторы эмбеддингов заметок ----
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS note_vectors (
+                note_id INTEGER PRIMARY KEY,
+                vec BLOB NOT NULL,
+                dim INTEGER NOT NULL,
+                updated_at TEXT,
+                FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+            )
+        """)
+        con.commit()
+
+        # Триггер: при удалении заметки — удалить её вектор
+        con.execute("""
+            CREATE TRIGGER IF NOT EXISTS notes_vd AFTER DELETE ON notes
+            BEGIN
+                DELETE FROM note_vectors WHERE note_id = old.id;
+            END
+        """)
+        con.commit()
     finally:
         con.close()
