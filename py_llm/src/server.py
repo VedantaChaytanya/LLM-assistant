@@ -10,6 +10,8 @@ from urllib.parse import unquote
 
 from assistant import Assistant
 from db_schema import init_schema
+from embedder import embed_texts
+from vec_search import search_by_vector
 
 assistant = Assistant()
 
@@ -260,6 +262,47 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
 
+        if self.path == "/search/semantic":
+            data = self._read_json()
+            if not data or "query" not in data:
+                return self._send({"error": "нужно поле 'query'"}, 400)
+            query = data["query"]
+            if not query or not query.strip():
+                return self._send({"error": "поле 'query' не может быть пустым"}, 400)
+            top_k = data.get("top", 5)
+            try:
+                top_k = int(top_k)
+            except (TypeError, ValueError):
+                return self._send({"error": "поле 'top' должно быть числом"}, 400)
+            if top_k < 1 or top_k > 20:
+                return self._send({"error": "поле 'top' должно быть от 1 до 20"}, 400)
+            try:
+                results = search_by_vector(query.strip(), top_k=top_k)
+            except RuntimeError as e:
+                return self._send(
+                    {"error": f"Семантический поиск недоступен: {e}"}, 503
+                )
+            note_ids = [r[0] for r in results]
+            con = sqlite3.connect(DB_PATH)
+            rows = con.execute(
+                "SELECT id, title, summary FROM notes WHERE id IN ({})".format(
+                    ",".join("?" for _ in note_ids)
+                ),
+                note_ids,
+            ).fetchall()
+            con.close()
+            text_map = {r[0]: (r[1] or "") + " " + (r[2] or "") for r in rows}
+            MAX_TEXT_LEN = 200
+            output = []
+            for note_id, sim in results:
+                text = text_map.get(note_id, "")
+                output.append({
+                    "id": note_id,
+                    "text": text[:MAX_TEXT_LEN] if text else "",
+                    "similarity": round(sim, 4),
+                })
+            return self._send({"results": output})
+
         return self._send({"error": "неизвестный путь"}, 404)
 
     def log_message(self, fmt, *args):
@@ -270,5 +313,5 @@ if __name__ == "__main__":
     init_schema(DB_PATH)
     host, port = "127.0.0.1", 8123
     print(f"Сервер ассистента: http://{host}:{port}")
-    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, POST /warmup, GET /notes, GET /search?q=...")
+    print("Эндпоинты: POST /api/chat, POST /api/extract, POST /organize, POST /note_feedback, POST /warmup, POST /search/semantic, GET /notes, GET /search?q=...")
     HTTPServer((host, port), Handler).serve_forever()
