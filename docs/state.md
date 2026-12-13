@@ -151,3 +151,25 @@ diary.md удалён как дубль roadmap.md (02.12).
 
 ## 2026-12-12 — [22] подготовительная
 Интегрирована архитектура агентного контура (docs/architecture_ramayana_agents (1).md) в план: веха 2 — Guard_Indra → Mentor_Gods → Oracle_Agni → Stamp_Rama → Arbiter_Rama + Sentinel_Jatayu → полный контур. Детали — в plan_py_llm.md «Веха 2: агентный контур».
+
+## 2026-12-12 — Веха 1 «Поиск по заметкам» ЗАКРЫТА
+[21] шаг 3 завершена и проверена живьём:
+1. Полный гибрид: both-каналы наверху с бустом (id 20 score 1.1578,
+   id 25 score 1.1228), vector-only — с заполненными title/summary.
+2. Деградация (Ollama остановлена): FTS-путь даёт score = abs(bm25)/(1+abs(bm25)),
+   id 20 наверху (0.517 против 0.495), порядок монотонный, чат-лог доступен.
+3. По ходу устранён сервер-процесс-призрак: старый процесс удерживал порт 8123,
+   из-за чего правки кода не попадали в прогоны. Проверка: netstat -ano | findstr :8123.
+Отчёты: docs/_report_task21_step3*.md.
+Следующая — веха 2 (Guard_Indra).
+
+## 2026-12-12 — [22] шаг 1: Guard_Indra
+Guard_Indra — проверка ответов LLM перед отправкой (по fence.py примитивам):
+- guard_rerun: пустой ответ / ответ без ответной части → сигнал retry (1 раз);
+- guard_facts: извлекает факты (даты, имена, суммы) → сверяет с заметками;
+  не найдены → «needs_review: ...»; фактов нет → pass.
+- единый контракт: GuardResult(passed: bool, reason: str); поддерживает unpack;
+- тесты: 9 кейсов (2 позитивных/4 негативных для rerun, 2 позитивных/3 негативных для facts).
+- не тронуто: fence.py (расширяет, не переписывает), assistant.py/server.py (интеграция в след. шаге),
+  Mentor_Gods/Oracle_Agni/Stamp_Rama/Arbiter_Rama/Sentinel_Jatayu (веха 2 дальше).
+Отчёт: docs/_report_task22_step1.md.
