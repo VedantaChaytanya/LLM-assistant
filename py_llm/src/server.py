@@ -13,13 +13,9 @@ from db_schema import init_schema
 from embedder import embed_texts
 from vec_search import search_by_vector
 from search_hybrid import hybrid_search, _sanitize_fts
+from planner import generate_plan, DB_PATH
 
 assistant = Assistant()
-
-DB_PATH = os.environ.get(
-    "ASSISTANT_DB_PATH",
-    os.path.join(os.path.expanduser("~"), "Documents", "chat.db"),
-)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -101,6 +97,27 @@ class Handler(BaseHTTPRequestHandler):
                         {"error": f"ошибка FTS-запроса: {err_msg}"}, 400
                     )
                 return self._send({"error": str(e)}, 500)
+            except Exception as e:
+                return self._send({"error": str(e)}, 500)
+
+        if self.path.startswith("/plan"):
+            idx = self.path.find("?date=")
+            if idx == -1:
+                date_param = None
+            else:
+                date_param = unquote(self.path[idx + 6:])
+                if date_param and not re.match(r"^\d{4}-\d{2}-\d{2}$", date_param):
+                    return self._send({"error": "неверный формат даты, нужен YYYY-MM-DD"}, 400)
+
+            try:
+                t0 = perf_counter()
+                plan = generate_plan(date_param)
+                t1 = perf_counter()
+                elapsed_ms = round((t1 - t0) * 1000)
+                print(f"[timings] /plan: {elapsed_ms} ms")
+                return self._send({**plan, "elapsed_ms": elapsed_ms})
+            except ValueError as e:
+                return self._send({"error": str(e)}, 400)
             except Exception as e:
                 return self._send({"error": str(e)}, 500)
 

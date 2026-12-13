@@ -14,11 +14,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from vec_search import search_by_vector
 from db_schema import init_schema
-
-DB_PATH = os.environ.get(
-    "ASSISTANT_DB_PATH",
-    os.path.join(os.path.expanduser("~"), "Documents", "chat.db"),
-)
+from planner import DB_PATH
 
 # Коэффициент буста для заметок, найденных обоими каналами
 _BOOST = 2.0

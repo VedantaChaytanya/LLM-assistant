@@ -16,8 +16,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from db_schema import init_schema
 
-# Импортируем DB_PATH из server.py — единый источник пути к БД
-from server import DB_PATH
+# Импортируем DB_PATH из planner.py — единый источник пути к БД
+from planner import DB_PATH
 
 # --- Утилиты ---
 

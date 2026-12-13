@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from embedder import embed_texts
 from db_schema import init_schema
+from planner import DB_PATH
 
 DIM = 1024
 
@@ -34,14 +35,10 @@ def search_by_vector(query_text: str, top_k: int = 5) -> list[tuple[int, float]]
     # 1. Получить эмбеддинг запроса
     query_vec = embed_texts([query_text])[0]
 
-    # 2. Инициализация схемы (на случай если сервер не запускался)
-    db_path = os.environ.get(
-        "ASSISTANT_DB_PATH",
-        os.path.join(os.path.expanduser("~"), "Documents", "chat.db"),
-    )
-    init_schema(db_path)
+    # 2. Инициализация схемы
+    init_schema(DB_PATH)
 
-    con = sqlite3.connect(db_path)
+    con = sqlite3.connect(DB_PATH)
     try:
         rows = con.execute(
             "SELECT note_id, vec, dim FROM note_vectors ORDER BY note_id"

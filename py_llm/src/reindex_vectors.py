@@ -13,8 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from embedder import embed_texts
 from db_schema import init_schema
-
-DB_PATH = os.environ.get("ASSISTANT_DB_PATH", os.path.join(os.path.expanduser("~"), "Documents", "chat.db"))
+from planner import DB_PATH
 BATCH_SIZE = 8
 DIM = 1024
 
