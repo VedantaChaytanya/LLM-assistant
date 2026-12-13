@@ -175,6 +175,7 @@ Guard_Indra — проверка ответов LLM перед отправко�
 Отчёт: docs/_report_task22_step1.md.
 
 ## 2026-12-13 — [22] шаг 3: интеграция Guard в конвейер ответа (запланировано)
-Интеграция Guard_Indra в конвейер ответа LLM + склейка verdict(fence.py) с Guard.
+Интеграция Guard_Indra в конвейер ответа LLM (guard_rerun + guard_facts в assistant.answer()).
+Склейка verdict(fence.py) с Guard — шаг 4.
 Ограничения: fence.py расширяется, не переписывается; контракт GuardResult не менять.
 Сначала план на согласование, потом правки.
