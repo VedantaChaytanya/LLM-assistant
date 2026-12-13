@@ -48,7 +48,7 @@
 
 ## Веха 2: агентный контур
 
-Порядок внедрения (docs/architecture_ramayana_agents (1).md, раздел 12):
+Порядок внедрения (docs/architecture_agents_ramayana.md, раздел 12):
 
 1. **Guard_Indra** — ✅ сделано, [22] шаг 1. Перехват рискованных действий + уточнение при уверенности > 90%.
 2. **Интеграция Guard в конвейер ответа** — склейка verdict(fence.py) с Guard, встройка в assistant.py/server.py. fence.py расширяется, не переписывается; контракт GuardResult не менять.
