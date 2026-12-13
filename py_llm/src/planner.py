@@ -1,6 +1,6 @@
-﻿"""РџР»Р°РЅРёСЂРѕРІС‰РёРє: РіРµРЅРµСЂР°С†РёСЏ РїР»Р°РЅР° РґРЅСЏ РёР· Р·Р°РјРµС‚РѕРє.
+"""Планировщик: генерация плана дня из заметок.
 
-Р Р°Р±РѕС‚Р°РµС‚ С‚РѕР»СЊРєРѕ РЅР°Рґ SQLite (notes), Р±РµР· Ollama Рё РІРµРєС‚РѕСЂРѕРІ.
+Работает только над SQLite (notes), без Ollama и векторов.
 """
 
 import os
@@ -9,7 +9,7 @@ import sqlite3
 import sys
 from datetime import date, datetime, timedelta
 
-# py_llm/src РЅР° РїСѓС‚Рё РёРјРїРѕСЂС‚Р°
+# py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from db_schema import init_schema
@@ -17,49 +17,49 @@ from db_schema import init_schema
 # Единый источник пути к БД
 DB_PATH = os.environ.get("ASSISTANT_DB_PATH", r"C:\Users\Boss\Documents\chat.db")
 
-# Р¤РѕСЂРјР°С‚ РґР°С‚С‹ YYYY-MM-DD
+# Формат даты YYYY-MM-DD
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def _parse_date(raw: str) -> date:
-    """РџР°СЂСЃРёС‚СЊ СЃС‚СЂРѕРєСѓ РґР°С‚С‹, РІР°Р»РёРґРёСЂРѕРІР°С‚СЊ С„РѕСЂРјР°С‚.
+    """Парсить строку даты, валидировать формат.
 
     Raises:
-        ValueError: РµСЃР»Рё С„РѕСЂРјР°С‚ РЅРµ YYYY-MM-DD РёР»Рё РґР°С‚Р° РЅРµРІР°Р»РёРґРЅР°.
+        ValueError: если формат не YYYY-MM-DD или дата невалидна.
     """
     if not _DATE_RE.match(raw):
         raise ValueError(
-            f"РЅРµРІРµСЂРЅС‹Р№ С„РѕСЂРјР°С‚ РґР°С‚С‹ '{raw}': РЅСѓР¶РµРЅ YYYY-MM-DD"
+            f"неверный формат даты '{raw}': нужен YYYY-MM-DD"
         )
     try:
         return datetime.strptime(raw, "%Y-%m-%d").date()
     except ValueError:
         raise ValueError(
-            f"РЅРµРІР°Р»РёРґРЅР°СЏ РґР°С‚Р° '{raw}'"
+            f"невалидная дата '{raw}'"
         )
 
 
 def generate_plan(date_str: str = None) -> dict:
-    """РЎРіРµРЅРµСЂРёСЂРѕРІР°С‚СЊ РїР»Р°РЅ РґРЅСЏ РёР· Р·Р°РјРµС‚РѕРє.
+    """Сгенерировать план дня из заметок.
 
     Args:
-        date_str: С†РµР»РµРІР°СЏ РґР°С‚Р° РІ С„РѕСЂРјР°С‚Рµ YYYY-MM-DD.
-                  Р•СЃР»Рё None вЂ” С‚РµРєСѓС‰Р°СЏ Р»РѕРєР°Р»СЊРЅР°СЏ РґР°С‚Р° РјР°С€РёРЅС‹.
+        date_str: целевая дата в формате YYYY-MM-DD.
+                  Если None — текущая локальная дата машины.
 
     Returns:
         {"date": str, "plan": [...], "total": int}
 
     Raises:
-        ValueError: РµСЃР»Рё date_str РЅРµ РІ С„РѕСЂРјР°С‚Рµ YYYY-MM-DD.
+        ValueError: если date_str не в формате YYYY-MM-DD.
     """
     if date_str is None:
         target = date.today().isoformat()
     else:
         target = _parse_date(date_str).isoformat()
 
-    # Р¤РёР»СЊС‚СЂ: created_at < next_day (СЃС‚СЂРѕРєРѕРІРѕРµ СЃСЂР°РІРЅРµРЅРёРµ ISO8601).
-    # "2026-12-13T10:00:00" < "2026-12-14" вЂ” РІРєР»СЋС‡Р°РµС‚СЃСЏ.
-    # "2026-12-14" < "2026-12-14" вЂ” РЅРµ РІРєР»СЋС‡Р°РµС‚СЃСЏ (СЃР»РµРґСѓСЋС‰РёР№ РґРµРЅСЊ).
+    # Фильтр: created_at < next_day (строковое сравнение ISO8601).
+    # "2026-12-13T10:00:00" < "2026-12-14" — включается.
+    # "2026-12-14" < "2026-12-14" — не включается (следующий день).
     next_day = (date.fromisoformat(target) + timedelta(days=1)).strftime("%Y-%m-%d")
 
     init_schema(DB_PATH)
@@ -78,7 +78,7 @@ def generate_plan(date_str: str = None) -> dict:
     if not rows:
         return {"date": target, "plan": [], "total": 0}
 
-    # Р“СЂСѓРїРїРёСЂРѕРІРєР° РїРѕ СЂР°Р·РЅРёС†Рµ РґР°С‚
+    # Группировка по разнице дат
     today = date.fromisoformat(target)
     groups = {"today": [], "yesterday": [], "earlier": []}
 
@@ -87,7 +87,7 @@ def generate_plan(date_str: str = None) -> dict:
         try:
             created_date = date.fromisoformat(created_at[:10])
         except (ValueError, TypeError):
-            # РќРµРІР°Р»РёРґРЅР°СЏ РґР°С‚Р° РІ Р‘Р” вЂ” РїСЂРѕРїСѓСЃРєР°РµРј
+            # Невалидная дата в БД — пропускаем
             continue
 
         diff = (today - created_date).days
@@ -110,15 +110,15 @@ def generate_plan(date_str: str = None) -> dict:
             "_created_at": created_at,
         })
 
-    # РЎРѕСЂС‚РёСЂРѕРІРєР° РІРЅСѓС‚СЂРё РіСЂСѓРїРїС‹: category asc, created_at desc
+    # Сортировка внутри группы: category asc, created_at desc
     for g in groups.values():
         g.sort(key=lambda x: (x["category"], x["_created_at"]), reverse=False)
-        # created_at desc вЂ” РІС‚РѕСЂРѕР№ РєР»СЋС‡, РёРЅРІРµСЂС‚РёСЂСѓРµРј
-        # РџРµСЂРµСЃРѕСЂС‚РёСЂРѕРІРєР°: category asc, created_at desc
+        # created_at desc — второй ключ, инвертируем
+        # Пересортировка: category asc, created_at desc
         g.sort(key=lambda x: x["_created_at"], reverse=True)
         g.sort(key=lambda x: x["category"])
 
-    # РЎРѕР±РёСЂР°РµРј С„РёРЅР°Р»СЊРЅС‹Р№ РїР»Р°РЅ: СЃРµРіРѕРґРЅСЏ -> РІС‡РµСЂР° -> СЂР°РЅСЊС€Рµ
+    # Собираем финальный план: сегодня -> вчера -> раньше
     plan = []
     for g in ("today", "yesterday", "earlier"):
         for item in groups[g]:
@@ -131,4 +131,3 @@ def generate_plan(date_str: str = None) -> dict:
             })
 
     return {"date": target, "plan": plan, "total": len(plan)}
-
