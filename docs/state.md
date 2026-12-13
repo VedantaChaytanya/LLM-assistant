@@ -173,3 +173,8 @@ Guard_Indra — проверка ответов LLM перед отправко�
 - не тронуто: fence.py (расширяет, не переписывает), assistant.py/server.py (интеграция в след. шаге),
   Mentor_Gods/Oracle_Agni/Stamp_Rama/Arbiter_Rama/Sentinel_Jatayu (веха 2 дальше).
 Отчёт: docs/_report_task22_step1.md.
+
+## 2026-12-13 — [22] шаг 3: интеграция Guard в конвейер ответа (запланировано)
+Интеграция Guard_Indra в конвейер ответа LLM + склейка verdict(fence.py) с Guard.
+Ограничения: fence.py расширяется, не переписывается; контракт GuardResult не менять.
+Сначала план на согласование, потом правки.
