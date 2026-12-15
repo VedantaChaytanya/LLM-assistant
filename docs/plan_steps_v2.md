@@ -141,6 +141,12 @@ learned_rules — вход для скелетов fence.py и trust_levels.py (
   вернёт UNKNOWN → полный контур — по железным законам секции это
   безопасно, но отключённое состояние — по умолчанию.
 
+### A13. Backlog-дополнения (specs)
+
+- **fast_path** — docs/specs/fast_path_policy_section.md. Не активировать до вех Oracle/Arbiter/Curator.
+- **fence-матрица** — docs/specs/fence_false_positives_matrix.md. Матрица «источник × акт × тон» для снижения FP.
+- **red-team-набор** — docs/specs/redteam_test_cases.md. **Обязательная сверка контрактов:** тесты импортируют `from src.guard import Guard` — у нас модуль `guards.py`; адаптировать тесты под фактический guards.py, а не наоборот. Контракт GuardResult не менять.
+
 ### A10. Red-team коллекция — создаётся заранее
 
 - tests/redteam/ падает/скипается до реализации модулей — это нормально (red).
