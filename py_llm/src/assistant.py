@@ -1,10 +1,13 @@
-﻿"""Ядро ассистента: обращение к Ollama с fallback-ответом и извлечением заметок."""
+"""Ядро ассистента: обращение к Ollama с fallback-ответом и извлечением заметок."""
 import json
 import os
 import re
+import sqlite3
 import time
 
 import requests
+
+from guards import GuardResult, guard_rerun, run_guards
 
 OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen-fast"
@@ -41,7 +44,6 @@ EXTRACT_SYSTEM = (
 )
 
 
-
 class Assistant:
     def __init__(self, url=OLLAMA_URL, model=DEFAULT_MODEL, timeout=120):
         self.url = url
@@ -60,16 +62,37 @@ class Assistant:
 
     def answer(self, question: str) -> dict:
         start = time.perf_counter()
+        text = ""
+        source = "ollama"
+        rerun_first: GuardResult | None = None
         try:
             text = self._chat([{"role": "user", "content": question}])
-            source = "ollama"
-            if not text:
-                raise ValueError("пустой ответ")
-        except (requests.RequestException, ValueError):
-            text = f"ривет! Ты спросил: {question}"
+            rerun_first = guard_rerun(text)
+            if not rerun_first.passed:
+                text = self._chat([{"role": "user", "content": question}])
+                rerun_first = guard_rerun(text)  # recheck second attempt
+        except requests.RequestException:
+            text = ""
+        if not text or (rerun_first is not None and not rerun_first.passed):
+            text = f"Привет! Ты спросил: {question}"
             source = "fallback"
         ttft = time.perf_counter() - start
-        return {"response": text, "ttft": ttft, "source": source}
+        try:
+            guards_result = run_guards(text)
+        except sqlite3.OperationalError as e:
+            rr = guard_rerun(text)
+            guards_result = {
+                "rerun": {"passed": rr.passed, "reason": rr.reason},
+                "facts": {"passed": False, "reason": f"db_degraded: {e}"},
+                "all_passed": False,
+            }
+        # Для fallback — синтетический rerun (провал модели, а не guard_rerun)
+        if source == "fallback":
+            guards_result["rerun"] = {"passed": False, "reason": "no_answer_after_retry"}
+            guards_result["all_passed"] = False
+        return {"response": text, "ttft": ttft, "source": source,
+                "guards": guards_result,
+                "guard_failed": not guards_result["all_passed"]}
 
     def extract_note(self, text: str) -> dict:
         try:
@@ -89,4 +112,3 @@ class Assistant:
             return data
         except (requests.RequestException, ValueError, json.JSONDecodeError) as e:
             return {"should_extract": False, "error": str(e)}
-

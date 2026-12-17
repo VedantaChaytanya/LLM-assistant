@@ -6,11 +6,12 @@ import sqlite3
 import tempfile
 
 import pytest
+from unittest.mock import patch
 
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from guards import guard_rerun, guard_facts, GuardResult
+from guards import guard_rerun, guard_facts, GuardResult, run_guards
 
 
 # --- Фикстура: изолированная временная БД ---
@@ -133,3 +134,138 @@ def test_guard_result_unpacking() -> None:
     passed, reason = result
     assert passed is True
     assert reason == "ok"
+
+
+# --- run_guards: обёртка ---
+
+
+def test_run_guards_both_passed() -> None:
+    """Валидный ответ без фактов → оба guard проходят."""
+    result = run_guards("Привет, как дела?")
+    assert result["all_passed"] is True
+    assert result["rerun"]["passed"] is True
+    assert result["facts"]["passed"] is True
+
+
+def test_run_guards_rerun_fails() -> None:
+    """Пустой ответ → guard_rerun fails, all_passed = False."""
+    result = run_guards("")
+    assert result["all_passed"] is False
+    assert result["rerun"]["passed"] is False
+    assert "повторный запрос" in result["rerun"]["reason"]
+
+
+def test_run_guards_facts_fails() -> None:
+    """Ответ с фактами, которых нет в заметках → guard_facts fails."""
+    result = run_guards("Дедлайн 01.06.2027, встреча с Петром.")
+    assert result["all_passed"] is False
+    assert result["facts"]["passed"] is False
+    assert "needs_review" in result["facts"]["reason"]
+
+
+# --- assistant.answer: интеграция ---
+
+
+def test_answer_integration_includes_guards() -> None:
+    """answer() включает поле guards в результат."""
+    from assistant import Assistant
+    with patch.object(Assistant, "_chat", return_value="всё в порядке"):
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert "guards" in result
+        assert "guard_failed" in result
+        assert result["guards"]["all_passed"] is True
+        assert result["guard_failed"] is False
+
+
+def test_answer_retry_on_empty_response() -> None:
+    """Два сценария: retry спасает (первый пуст, второй валиден) и
+    retry не спасает (оба пустые → fallback-эхо с фактами).
+    Retry теперь по rerun, RequestException — отдельная ветка без retry."""
+    from assistant import Assistant
+
+    # Сценарий «retry спас»: первый вызов пуст, второй — валидный
+    with patch.object(Assistant, "_chat", side_effect=["", "валидный ответ без фактов"]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert mock_chat.call_count == 2
+        assert result["source"] != "fallback"
+        assert result["guard_failed"] is False
+        assert result["response"] == "валидный ответ без фактов"
+
+    # Сценарий «retry не спас»: оба вызова пустые → fallback-эхо с фактами
+    question = "Дедлайн 01.06.2027, встреча с Петром."
+    with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer(question)
+        assert mock_chat.call_count == 2
+        assert result["source"] == "fallback"
+        assert result["guard_failed"] is True
+        assert result["guards"]["rerun"]["passed"] is False
+        assert result["guards"]["facts"]["passed"] is False
+
+
+def test_answer_retry_on_rerun_fail() -> None:
+    """Первый ответ «...» (rerun fail) → retry, второй «нормальный ответ» — pass."""
+    from assistant import Assistant
+    with patch.object(Assistant, "_chat", side_effect=["...", "нормальный ответ"]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert mock_chat.call_count == 2
+        assert result["source"] == "ollama"
+        assert result["response"] == "нормальный ответ"
+        assert result["guard_failed"] is False
+
+
+def test_answer_double_rerun_fail_fallback() -> None:
+    """Два rerun-fail («...», «???») → fallback, guard_failed=True."""
+    from assistant import Assistant
+    with patch.object(Assistant, "_chat", side_effect=["...", "???"]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert mock_chat.call_count == 2
+        assert result["source"] == "fallback"
+        assert result["guard_failed"] is True
+        assert result["guards"]["rerun"]["passed"] is False
+        assert result["guards"]["all_passed"] is False
+
+
+def test_answer_fallback_without_facts_flagged() -> None:
+    """Вопрос БЕЗ фактов («расскажи новости»), оба пустых → fallback,
+    rerun.passed=False, reason=no_answer_after_retry."""
+    from assistant import Assistant
+    with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer("расскажи новости")
+        assert result["source"] == "fallback"
+        assert result["guard_failed"] is True
+        assert result["guards"]["rerun"]["passed"] is False
+        assert result["guards"]["rerun"]["reason"] == "no_answer_after_retry"
+
+
+def test_answer_fallback_with_db_degradation() -> None:
+    """Fallback + деградация БД одновременно: guard_failed=True,
+    facts.passed=False, rerun.passed=False, response не пуст."""
+    import sqlite3
+    from assistant import Assistant
+    with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat, \
+         patch("assistant.run_guards", create=True, side_effect=sqlite3.OperationalError("boom")):
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert result["guard_failed"] is True
+        assert result["guards"]["facts"]["passed"] is False
+        assert result["guards"]["rerun"]["passed"] is False
+        assert result["guards"]["all_passed"] is False
+        assert result["response"] != ""
+
+
+def test_answer_request_exception_no_retry() -> None:
+    """requests.RequestException на первом вызове → fallback без retry (1 вызов)."""
+    from assistant import Assistant
+    import requests
+    with patch.object(Assistant, "_chat", side_effect=[requests.RequestException("nope")]) as mock_chat:
+        assistant = Assistant()
+        result = assistant.answer("вопрос")
+        assert mock_chat.call_count == 1
+        assert result["source"] == "fallback"
+        assert result["guard_failed"] is True

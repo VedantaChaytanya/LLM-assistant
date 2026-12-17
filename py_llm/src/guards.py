@@ -159,3 +159,24 @@ def guard_facts(response: str) -> GuardResult:
         )
 
     return GuardResult(True, "ok")
+
+
+def run_guards(response: str) -> dict:
+    """Обёртка: вызывает guard_rerun и guard_facts, возвращает единый dict.
+
+    Args:
+        response: ответ LLM (строка).
+
+    Returns:
+        {"rerun": {"passed": bool, "reason": str},
+         "facts": {"passed": bool, "reason": str},
+         "all_passed": bool}
+    """
+    rerun_result = guard_rerun(response)
+    facts_result = guard_facts(response)
+    any_failed = not rerun_result.passed or not facts_result.passed
+    return {
+        "rerun": {"passed": rerun_result.passed, "reason": rerun_result.reason},
+        "facts": {"passed": facts_result.passed, "reason": facts_result.reason},
+        "all_passed": not any_failed,
+    }
