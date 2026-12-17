@@ -179,3 +179,18 @@ Guard_Indra — проверка ответов LLM перед отправко�
 Склейка verdict(fence.py) с Guard — шаг 4.
 Ограничения: fence.py расширяется, не переписывается; контракт GuardResult не менять.
 Сначала план на согласование, потом правки.
+## 2026-12-17 — [22] шаг 3 закрыто
+[22] шаг 3 — интеграция Guard в конвейер ответа — закрыто 2026-12-17.
+- assistant.py: rerun_first: GuardResult | None; retry по guard_rerun(text).passed;
+  перепроверка после retry; except requests.RequestException (без ValueError);
+  fallback "Привет! Ты спросил: {question}"; run_guards с веткой db_degraded
+  (sqlite3.OperationalError); синтетический rerun при fallback
+  (no_answer_after_retry); return {response, ttft, source, guards, guard_failed}.
+- guards.py: в run_guards добавлена facts_result = guard_facts(response).
+- conftest.py: изолированная БД для тестов.
+- Инцидент: assistant.py усечён до 3 байт; восстановлен по контракту
+  test_guards.py + диффам. Урок: коммит после каждого шага, правки — в VS Code.
+- Тесты: 29 passed + 1 xpassed (test_ttft_below_threshold, прогретая модель).
+- Приёмка A1 (флаг доходит до клиента и в логи) — не проверена живьём;
+  первый шаг следующей сессии.
+Коммит: 50d4e6d.
