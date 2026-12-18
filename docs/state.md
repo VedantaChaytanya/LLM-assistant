@@ -194,3 +194,9 @@ Guard_Indra — проверка ответов LLM перед отправко�
 - Приёмка A1 (флаг доходит до клиента и в логи) — не проверена живьём;
   первый шаг следующей сессии.
 Коммит: 50d4e6d.
+## 2026-12-17 — приёмка A1 (шаг 3) закрыта живьём
+- Живой прогон POST /api/chat: guards (rerun, facts) и guard_failed дошли до клиента;
+  fallback-ветка проверена: source=fallback, rerun=no_answer_after_retry,
+  guard_failed=true. Happy-ветка (guard_failed=false) — при следующем прогоне.
+- Наблюдение: ttft 2.25 с при двух попытках — похоже на ConnectionError
+  (Ollama не запущена), проверить /api/tags.

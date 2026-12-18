@@ -35,6 +35,11 @@ def _isolated_db(tmp_path, monkeypatch):
         "INSERT INTO notes (title, summary, created_at) VALUES (?, ?, ?)",
         ("Встреча с Иваном", "Обсудить план на февраль", "2026-01-11T14:00:00"),
     )
+    con.execute(
+        "INSERT INTO notes (title, summary, created_at) VALUES (?, ?, ?)",
+        ("Привычка: утренняя пробежка", "Пробежка утром является устойчивой привычкой.",
+         "2026-01-12T09:00:00"),
+    )
     con.commit()
     con.close()
     monkeypatch.setattr("guards.DB_PATH", str(db_path))
@@ -106,23 +111,52 @@ def test_guard_facts_facts_in_notes() -> None:
 
 
 def test_guard_facts_facts_not_in_notes() -> None:
-    """Факты не из заметок → needs_review."""
+    """Факты не из заметок → pass (новая информация, не противоречие)."""
     result = guard_facts("Дедлайн 01.06.2027, встреча с Петром.")
-    assert result.passed is False
-    assert "needs_review" in result.reason
-    assert "date:01.06.2027" in result.reason
-    assert "name:Петр" in result.reason
+    assert result.passed is True
+    assert result.reason == "ok"
 
 
 def test_guard_facts_partial_match() -> None:
-    """Частичное совпадение: найденные факты игнорируются, ненайденные — fail."""
+    """Частичное совпадение: есть факты не из заметок → pass."""
     # "12.01.2026" есть в заметках, "Петр" — нет
     result = guard_facts("Дедлайн 12.01.2026, встреча с Петром.")
+    assert result.passed is True
+    assert result.reason == "ok"
+
+
+def test_guard_facts_command_without_facts() -> None:
+    """Команда без фактов (глагол с заглавной) → pass."""
+    result = guard_facts("Скажи одну фразу: система запущена.")
+    assert result.passed is True
+    assert result.reason == "ok"
+
+
+def test_guard_facts_contradiction_with_negation() -> None:
+    """Сообщение отрицает факт, который есть в заметках → fail."""
+    result = guard_facts("Иван не будет на встрече.")
     assert result.passed is False
-    assert "needs_review" in result.reason
-    assert "name:Петр" in result.reason
-    # "date:12.01.2026" НЕ должно быть в missing (он найден)
-    assert "date:12.01.2026" not in result.reason
+    assert "противоречит заметке" in result.reason
+    assert "name:Иван" in result.reason
+
+
+def test_guard_facts_contradiction_negated_topic() -> None:
+    """«утренние пробежки не нужны» против заметки про пробежку → fail.
+
+    Регрессия на живой кейс: отрицаемая сущность («пробежки») не попадает
+    в date/name/amount и стоит в другом числе/падеже, чем в заметке
+    («пробежка»), поэтому проверяется по основе слова при отрицании.
+    """
+    result = guard_facts("утренние пробежки не нужны")
+    assert result.passed is False
+    assert "противоречит заметке" in result.reason
+
+
+def test_guard_facts_negation_without_contradiction() -> None:
+    """Отрицание без отмены факта из заметок → pass."""
+    result = guard_facts("не забудь проверить письмо")
+    assert result.passed is True
+    assert result.reason == "ok"
 
 
 # --- GuardResult: контракт ---
@@ -156,11 +190,12 @@ def test_run_guards_rerun_fails() -> None:
 
 
 def test_run_guards_facts_fails() -> None:
-    """Ответ с фактами, которых нет в заметках → guard_facts fails."""
-    result = run_guards("Дедлайн 01.06.2027, встреча с Петром.")
+    """Ответ с фактами, противоречащими заметкам → guard_facts fails."""
+    result = run_guards("Иван не будет на встрече.")
     assert result["all_passed"] is False
     assert result["facts"]["passed"] is False
-    assert "needs_review" in result["facts"]["reason"]
+    assert "противоречит заметке" in result["facts"]["reason"]
+    assert result["reason"] == result["facts"]["reason"]
 
 
 # --- assistant.answer: интеграция ---
@@ -193,7 +228,9 @@ def test_answer_retry_on_empty_response() -> None:
         assert result["guard_failed"] is False
         assert result["response"] == "валидный ответ без фактов"
 
-    # Сценарий «retry не спас»: оба вызова пустые → fallback-эхо с фактами
+    # Сценарий «retry не спас»: оба вызова пустые → fallback-эхо
+    # guard_facts теперь pass (новая семантика: не найдено = pass)
+    # guard_failed=True за счёт синтетического rerun от fallback
     question = "Дедлайн 01.06.2027, встреча с Петром."
     with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat:
         assistant = Assistant()
@@ -202,7 +239,7 @@ def test_answer_retry_on_empty_response() -> None:
         assert result["source"] == "fallback"
         assert result["guard_failed"] is True
         assert result["guards"]["rerun"]["passed"] is False
-        assert result["guards"]["facts"]["passed"] is False
+        assert result["guards"]["facts"]["passed"] is True
 
 
 def test_answer_retry_on_rerun_fail() -> None:

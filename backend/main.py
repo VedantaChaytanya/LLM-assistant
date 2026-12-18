@@ -5,17 +5,21 @@ LLM-ассистент: FastAPI-бэкенд с гибридным RAG.
 Генерация: qwen2.5:1.5b через Ollama (localhost:11434), профили fast/organize.
 """
 
+import re
 import sqlite3
 import sys
 import time
+import datetime
 import os
 import requests
+from array import array
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
-# py_llm/src на пути, чтобы backend мог импортировать db_schema
+# py_llm/src на пути, чтобы backend мог импортировать db_schema и guards
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "py_llm", "src"))
 from db_schema import init_schema
+from guards import run_guards
 
 DB_PATH = os.environ.get(
     "ASSISTANT_DB_PATH",
@@ -95,22 +99,45 @@ def embed(text: str) -> list[float]:
 
 
 def vec_search(query: str, limit: int) -> list[tuple[int, float]]:
-    """Векторный поиск: cos-подобие в Python по заметкам из базы."""
+    """Векторный поиск: читает векторы из note_vectors,
+    для заметок без вектора считает на лету и кэширует."""
     con = sqlite3.connect(DB_PATH)
     try:
-        # если в notes есть колонка embedding — используем её;
-        # пока считаем на лету для простоты
-        rows = con.execute("SELECT id, title, summary FROM notes").fetchall()
+        rows = con.execute("SELECT id, title, summary FROM notes ORDER BY id").fetchall()
         if not rows:
             return []
+
         q_vec = embed(query)
+        q_norm = sum(a * a for a in q_vec) ** 0.5 or 1.0
+
+        cached = {
+            r[0]: r[1]
+            for r in con.execute("SELECT note_id, vec FROM note_vectors")
+        }
+
         scored = []
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
         for note_id, title, summary in rows:
-            text = f"{title} {summary or ''}"
-            v_vec = embed(text)
-            num = sum(a * b for a, b in zip(q_vec, v_vec))
-            den = (sum(a * a for a in q_vec) ** 0.5) * (sum(b * b for b in v_vec) ** 0.5) or 1.0
-            scored.append((note_id, num / den))
+            vec = cached.get(note_id)
+            if vec is None:
+                # считаем на лету и сохраняем в кэш
+                text = f"{title} {summary or ''}".strip()
+                if not text:
+                    continue
+                vec = embed(text)
+                con.execute(
+                    "INSERT OR REPLACE INTO note_vectors (note_id, vec, dim, updated_at) "
+                    "VALUES (?, ?, ?, ?)",
+                    (note_id, array("f", vec).tobytes(), len(vec), now),
+                )
+                con.commit()
+            else:
+                vec = array("f").frombytes(vec).tolist()
+
+            num = sum(a * b for a, b in zip(q_vec, vec))
+            v_norm = sum(b * b for b in vec) ** 0.5 or 1.0
+            scored.append((note_id, num / (q_norm * v_norm)))
+
         scored.sort(key=lambda x: -x[1])
         return scored[:limit]
     finally:
@@ -157,6 +184,8 @@ def build_prompt(message: str, sources: list[tuple[str, str]], concise: bool) ->
         "Опирайся прежде всего на заметки из базы. "
         "Если заметок по теме нет — так и скажи и ответь общими знаниями. "
         "Не выдумывай названия методов и терминов: если не уверен — скажи об этом прямо. "
+        "Отвечай только на русском языке. Не вставляй в ответ служебные пометки, "
+        "статусы, оценки или метки (например, answered, needs_review, guard). "
         + style
     )
     if ctx_blocks:
@@ -179,6 +208,20 @@ def generate(prompt: str, model: str = GEN_MODEL) -> str:
     return resp.json()["response"].strip()
 
 
+def sanitize_answer(text: str) -> str:
+    """Убирает служебные метки-вербдикты из ответа модели."""
+    lines = text.splitlines()
+    cleaned = []
+    for line in lines:
+        if re.match(r"^\s*вопрос\s+(не\s+|not\s+)?answered[.!\s]*$", line, re.IGNORECASE):
+            continue  # отбрасываем строку-вербдикт
+        cleaned.append(line)
+    result = "\n".join(cleaned).strip()
+    if not result:
+        return "Не удалось получить ответ, попробуй переформулировать."
+    return result
+
+
 # ---------- Эндпоинты ----------
 
 @app.post("/chat", response_model=ChatResponse)
@@ -187,10 +230,34 @@ def chat(req: ChatRequest):
     model = PROFILES.get(req.profile, PROFILES["default"])
     concise = req.concise or req.profile == "fast"
 
+    # ── Guard_Indra: проверка входящего сообщения ──
+    guard_failed = False
+    guard_reason = ""
+    try:
+        guards_result = run_guards(req.message)
+        guard_failed = not guards_result["all_passed"]
+        guard_reason = guards_result.get("reason", "")
+    except Exception as e:
+        # fail-open: если guards сломался — пропускаем сообщение дальше
+        print(f"[guard] error: {e}")
+
+    if guard_failed:
+        latency = int((time.perf_counter() - start) * 1000)
+        print(f"[guard] guard_failed: True  reason: {guard_reason}  latency_ms: {latency}")
+        return ChatResponse(
+            answer="Этот запрос я выполнить не могу. Попробуй переформулировать.",
+            sources=[],
+            latency_ms=latency,
+        )
+
+    search_start = time.perf_counter()
     try:
         hits = hybrid_search(req.message)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"search error: {e}")
+
+    search_latency_ms = int((time.perf_counter() - search_start) * 1000)
+    print(f"[guard] guard_failed: {guard_failed}  reason: {guard_reason}  search_latency_ms: {search_latency_ms}")
 
     sources: list[tuple[str, str]] = []
     for note_id, _score in hits:
@@ -200,7 +267,8 @@ def chat(req: ChatRequest):
 
     prompt = build_prompt(req.message, sources, concise)
     try:
-        answer = generate(prompt, model)
+        raw_answer = generate(prompt, model)
+        answer = sanitize_answer(raw_answer)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ollama error: {e}")
 
