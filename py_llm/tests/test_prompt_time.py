@@ -37,3 +37,9 @@ def test_build_prompt_with_sources_unchanged() -> None:
     assert "[Заметка 1]" in prompt
     assert "Заметка" in prompt
     assert "Содержимое" in prompt
+
+
+def test_build_prompt_trust_instruction() -> None:
+    """build_prompt содержит инструкцию «доверяй только этой строке»."""
+    prompt = build_prompt("тест", [], concise=False)
+    assert "доверяй только этой строке" in prompt

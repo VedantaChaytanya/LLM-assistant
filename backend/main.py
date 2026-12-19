@@ -185,7 +185,12 @@ def build_prompt(message: str, sources: list[tuple[str, str]], concise: bool) ->
     )
     style = "Отвечай кратко, 1-3 предложения." if concise else "Отвечай развёрнуто."
     now = datetime.datetime.now()
-    time_line = f"Сегодня: {now.strftime('%d.%m.%Y')}, {WEEKDAYS_RU[now.weekday()]}. "
+    time_line = (
+        f"Сегодня: {now.strftime('%d.%m.%Y')}, {WEEKDAYS_RU[now.weekday()]}. "
+        "Вопросы о дате, дне недели, «сегодня» и «завтра» отвечай строго по этой строке. "
+        "Прошлые упоминания даты или дня недели в этой переписке могут быть ошибочными — "
+        "доверяй только этой строке. "
+    )
     system = (
         "Ты — локальный ассистент. Отвечай на русском. "
         "Опирайся прежде всего на заметки из базы. "
