@@ -3,7 +3,6 @@
 import sys
 import os
 import sqlite3
-import tempfile
 
 import pytest
 from unittest.mock import patch
@@ -11,7 +10,7 @@ from unittest.mock import patch
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from guards import guard_rerun, guard_facts, GuardResult, run_guards
+from guards import guard_rerun, guard_facts, run_guards
 
 
 # --- Фикстура: изолированная временная БД ---
@@ -271,7 +270,7 @@ def test_answer_fallback_without_facts_flagged() -> None:
     """Вопрос БЕЗ фактов («расскажи новости»), оба пустых → fallback,
     rerun.passed=False, reason=no_answer_after_retry."""
     from assistant import Assistant
-    with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat:
+    with patch.object(Assistant, "_chat", side_effect=["", ""]):
         assistant = Assistant()
         result = assistant.answer("расскажи новости")
         assert result["source"] == "fallback"
@@ -285,7 +284,7 @@ def test_answer_fallback_with_db_degradation() -> None:
     facts.passed=False, rerun.passed=False, response не пуст."""
     import sqlite3
     from assistant import Assistant
-    with patch.object(Assistant, "_chat", side_effect=["", ""]) as mock_chat, \
+    with patch.object(Assistant, "_chat", side_effect=["", ""]), \
          patch("assistant.run_guards", create=True, side_effect=sqlite3.OperationalError("boom")):
         assistant = Assistant()
         result = assistant.answer("вопрос")

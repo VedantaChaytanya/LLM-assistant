@@ -39,7 +39,7 @@ def _parse_date(raw: str) -> date:
         )
 
 
-def generate_plan(date_str: str = None) -> dict:
+def generate_plan(date_str: str | None = None) -> dict:
     """Сгенерировать план дня из заметок.
 
     Args:

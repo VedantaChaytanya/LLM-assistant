@@ -71,7 +71,7 @@ def hybrid_search(query: str, top_k: int = 5) -> list[dict]:
     except Exception:
         # Любой сбой векторного канала (RuntimeError, OperationalError и т.д.)
         # => деградация на FTS, НЕ ошибка для клиента
-        print(f"[search_hybrid] Векторный канал недоступен, работаем на FTS")
+        print("[search_hybrid] Векторный канал недоступен, работаем на FTS")
 
     # ---- Загрузка текстов для всех найденных заметок (включая vector-only) ----
     text_map = {}

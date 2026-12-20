@@ -2,7 +2,6 @@
 import json
 import re
 import sys
-import time
 from datetime import date
 
 import requests
@@ -296,7 +295,7 @@ def main():
         for tc in result["tool_calls"]:
             print(f"  - {tc['tool']}({json.dumps(tc['arguments'], ensure_ascii=False)})")
     print()
-    print(f"[agent] ответ:")
+    print("[agent] ответ:")
     print(result["answer"])
 
 

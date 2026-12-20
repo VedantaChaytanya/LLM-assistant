@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Тесты для контекста времени в build_system_prompt (assistant.py)."""
 
 import sys

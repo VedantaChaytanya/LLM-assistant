@@ -1,0 +1,3 @@
+[tool.ruff.lint.per-file-ignores]
+"src/server.py" = ["BLE001"]
+"src/search_hybrid.py" = ["BLE001"]

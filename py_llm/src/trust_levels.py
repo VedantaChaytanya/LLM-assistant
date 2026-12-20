@@ -38,7 +38,7 @@ class ContextBlock:
 
 def classify(source: str) -> Trust:
     """Присвоение уровня доверия по источнику. Вызывается при индексации."""
-    if source.startswith("docs/") or source.startswith("src/"):
+    if source.startswith(("docs/", "src/")):
         return Trust.OWN
     if source.startswith("note:"):
         return Trust.NOTE

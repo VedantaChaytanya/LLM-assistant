@@ -57,7 +57,7 @@ def main() -> None:
               f"эмбеддим {len(texts)} заметок ({batch_start + 1}–{batch_start + count})...")
         embeddings = embed_texts(texts)
 
-        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        now = datetime.datetime.now(datetime.UTC).isoformat()
         with sqlite3.connect(DB_PATH) as db:
             for (note_id, _title, _summary), vec in zip(batch, embeddings):
                 vec_blob = array("f", vec).tobytes()

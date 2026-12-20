@@ -1,6 +1,5 @@
 """Локальный HTTP-сервер: мост между Flutter-клиентом и ядром ассистента."""
 import json
-import os
 import re
 import sqlite3
 from datetime import datetime
@@ -10,7 +9,6 @@ from urllib.parse import unquote
 
 from assistant import Assistant
 from db_schema import init_schema
-from embedder import embed_texts
 from vec_search import search_by_vector
 from search_hybrid import hybrid_search, _sanitize_fts
 from planner import generate_plan, DB_PATH
@@ -270,7 +268,6 @@ class Handler(BaseHTTPRequestHandler):
                                 inserted += 1
                             except Exception:
                                 con.rollback()
-                                pass
                     print(f"[timings] /organize: {total_ms} ms")
                     con.close()
                     return self._send({"inserted": inserted, "skipped": skipped, "elapsed_ms": total_ms})
