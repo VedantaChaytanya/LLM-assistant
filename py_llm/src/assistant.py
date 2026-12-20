@@ -1,4 +1,5 @@
 """Ядро ассистента: обращение к Ollama с fallback-ответом и извлечением заметок."""
+import datetime
 import json
 import os
 import re
@@ -8,6 +9,9 @@ import time
 import requests
 
 from guards import GuardResult, guard_rerun, run_guards
+
+WEEKDAYS_RU = ["понедельник", "вторник", "среда", "четверг",
+               "пятница", "суббота", "воскресенье"]
 
 OLLAMA_URL = "http://localhost:11434"
 DEFAULT_MODEL = "qwen-fast"
@@ -44,6 +48,37 @@ EXTRACT_SYSTEM = (
 )
 
 
+def build_system_prompt(concise: bool = False) -> str:
+    now = datetime.datetime.now()
+    today_line = (f"Сегодняшняя дата: {now.strftime('%Y-%m-%d')}, "
+                  f"{WEEKDAYS_RU[now.weekday()]}.")
+    style = "Отвечай кратко, 1-3 предложения." if concise else "Отвечай развёрнуто."
+    return (
+        "Ты — локальный ассистент. Отвечай на русском. "
+        "Опирайся прежде всего на заметки из базы. "
+        + today_line
+        + " Если заметок по теме нет — так и скажи и ответь общими знаниями. "
+        "Не выдумывай названия методов и терминов: если не уверен — скажи об этом прямо. "
+        "Отвечай только на русском языке. Не вставляй в ответ служебные пометки, "
+        "статусы, оценки или метки (например, answered, needs_review, guard). "
+        + style
+    )
+
+
+def sanitize_answer(text: str) -> str:
+    """Убирает служебные метки-вербдикты из ответа модели."""
+    lines = text.splitlines()
+    cleaned = []
+    for line in lines:
+        if re.match(r"^\s*вопрос\s+(не\s+|not\s+)?answered[.!\s]*$", line, re.IGNORECASE):
+            continue
+        cleaned.append(line)
+    result = "\n".join(cleaned).strip()
+    if not result:
+        return "Не удалось получить ответ, попробуй переформулировать."
+    return result
+
+
 class Assistant:
     def __init__(self, url=OLLAMA_URL, model=DEFAULT_MODEL, timeout=120):
         self.url = url
@@ -60,16 +95,23 @@ class Assistant:
         resp.raise_for_status()
         return resp.json().get("message", {}).get("content", "").strip()
 
-    def answer(self, question: str) -> dict:
+    def answer(self, question: str, concise: bool = False) -> dict:
         start = time.perf_counter()
         text = ""
         source = "ollama"
         rerun_first: GuardResult | None = None
+        system = build_system_prompt(concise)
         try:
-            text = self._chat([{"role": "user", "content": question}])
+            text = self._chat([
+                {"role": "system", "content": system},
+                {"role": "user", "content": question},
+            ])
             rerun_first = guard_rerun(text)
             if not rerun_first.passed:
-                text = self._chat([{"role": "user", "content": question}])
+                text = self._chat([
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": question},
+                ])
                 rerun_first = guard_rerun(text)  # recheck second attempt
         except requests.RequestException:
             text = ""
@@ -90,6 +132,7 @@ class Assistant:
         if source == "fallback":
             guards_result["rerun"] = {"passed": False, "reason": "no_answer_after_retry"}
             guards_result["all_passed"] = False
+        text = sanitize_answer(text)
         return {"response": text, "ttft": ttft, "source": source,
                 "guards": guards_result,
                 "guard_failed": not guards_result["all_passed"]}

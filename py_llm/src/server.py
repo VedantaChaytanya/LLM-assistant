@@ -188,7 +188,8 @@ class Handler(BaseHTTPRequestHandler):
             data = self._read_json()
             if not data or not data.get("text"):
                 return self._send({"error": "нужен текст в поле 'text'"}, 400)
-            return self._send(assistant.answer(data["text"]))
+            concise = data.get("concise", False)
+            return self._send(assistant.answer(data["text"], concise=concise))
 
         if self.path == "/api/extract":
             data = self._read_json()
