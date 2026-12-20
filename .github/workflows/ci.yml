@@ -21,7 +21,7 @@ jobs:
           python-version: "3.11"
 
       - name: Install dependencies
-        run: pip install pytest ruff requests fastapi
+        run: pip install -r py_llm/requirements.txt
 
 
       - name: Lint (concise)

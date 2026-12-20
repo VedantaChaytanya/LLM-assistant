@@ -1,3 +1,5 @@
+[![CI](https://github.com/VedantaChaytanya/LLM-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/VedantaChaytanya/LLM-assistant/actions/workflows/ci.yml)
+
 # LLM-assistant
 
 Локальный LLM-ассистент: Flutter-клиент (чат, заметки, зеркало) + два бэкенда
