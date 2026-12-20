@@ -33,6 +33,9 @@ diary.md удалён как дубль roadmap.md (02.12).
   chat.db в корне проекта — свести на шаге 9
 - Статус eval id=10 на 02.12: не проверен
 - Заморозка backend/main.py (порт 8000): заморозить, никаких новых фич. Причины — единственная точка входа для агентного контура (guards/fence), единый владелец chat.db, экономия ОЗУ (8 ГБ), расхождение контрактов A/B (message/answer vs text/response) как растущий техдолг. Удаление backend/ — после живого прогона Flutter через 8123. RRF из backend/main.py — кандидат на сравнение с бустом 2.0 по eval-метрикам; не переносился, остался в замороженном A.
+- test_prompt_time.py переключён с backend/main.py на assistant.py (коммит 3590182): тесты проверяют build_system_prompt() из src/assistant.py, а не build_prompt() из backend.
+- test_ttft_below_threshold: метка xfail снята, тест проходит на прогретой модели (keep_alive 30m, ttft < 3 с). Добавлена проверка доступности Ollama (socket check localhost:11434) — в CI без Ollama тест скипается, а не падает.
+- правка кодировки строк в test_smoke.py (мojibake "РџСЂРёРІРµС‚" -> нормальный UTF-8 "Привет"); все тесты переписаны на чистый UTF-8.
 
 Железо и модели (ПК, 4 ГБ ОЗУ):
 - ollama установлена; модели: qwen2.5:1.5b (основная), qwen-fast и
