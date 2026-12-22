@@ -55,6 +55,12 @@
 Мост пока читает адрес жёстко (`http://localhost:11434` в `assistant.py`) —
 при сведение бэкендов переедет на переменную окружения.
 
+## Запуск сервера
+```powershell
+cd py_llm\src
+python server.py   # поднимает http://127.0.0.1:8123, эндпоинты /api/chat, /search/semantic и др.
+```
+
 ## Как запустить на ПК (Windows)
 
 1. Ollama запущена: `Get-Process ollama*` (или `ollama serve` в отдельном окне).

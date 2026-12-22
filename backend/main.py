@@ -13,6 +13,7 @@ import datetime
 import os
 import requests
 from array import array
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
@@ -43,12 +44,14 @@ CONTEXT_LIMIT = 3   # сколько заметок максимум уходи�
 WEEKDAYS_RU = ["понедельник", "вторник", "среда", "четверг",
                "пятница", "суббота", "воскресенье"]
 
-app = FastAPI(title="LLM Assistant API")
 
-
-@app.on_event("startup")
-def _startup():
+@asynccontextmanager
+async def lifespan(app):
     init_schema(DB_PATH)
+    yield
+
+
+app = FastAPI(title="LLM Assistant API", lifespan=lifespan)
 
 
 class ChatRequest(BaseModel):
