@@ -39,36 +39,54 @@ def main() -> None:
 
     print(f"Заметок: {total}")
     t0 = time.perf_counter()
+    updated = 0
 
     for batch_start in range(0, total, BATCH_SIZE):
         batch = notes[batch_start : batch_start + BATCH_SIZE]
         batch_idx = batch_start // BATCH_SIZE + 1
         count = len(batch)
 
-        texts = [f"{n[1] or ''}\n{n[2] or ''}".strip() for n in batch]
-        texts = [t for t in texts if t]  # пропускаем пустые
+        # Строим пары (note, text) и фильтруем вместе — чтобы векторы
+        # не «съезжали» к чужим note_id при пустых заметках.
+        paired = [(n, f"{n[1] or ''}\n{n[2] or ''}".strip()) for n in batch]
+        paired = [(n, t) for n, t in paired if t]
 
-        if not texts:
+        if not paired:
             print(f"  [{batch_idx}/{(total + BATCH_SIZE - 1) // BATCH_SIZE}] "
                   f"пропуск {batch_start + 1}–{batch_start + count} (пустой текст)")
             continue
 
+        filtered_notes, texts = zip(*paired)
+        count_nonempty = len(texts)
+
         print(f"  [{batch_idx}/{(total + BATCH_SIZE - 1) // BATCH_SIZE}] "
-              f"эмбеддим {len(texts)} заметок ({batch_start + 1}–{batch_start + count})...")
+              f"эмбеддим {count_nonempty} заметок ({batch_start + 1}–{batch_start + count})...")
         embeddings = embed_texts(texts)
 
+        # Страховка: количество векторов == количеству непустых текстов
+        if len(embeddings) != count_nonempty:
+            raise RuntimeError(
+                f"Ожидается {count_nonempty} векторов, получено {len(embeddings)}"
+            )
+
         now = datetime.datetime.now(datetime.UTC).isoformat()
-        with sqlite3.connect(DB_PATH) as db:
-            for (note_id, _title, _summary), vec in zip(batch, embeddings):
+        db = sqlite3.connect(DB_PATH)
+        try:
+            for (note_id, _title, _summary), vec in zip(filtered_notes, embeddings):
                 vec_blob = array("f", vec).tobytes()
                 db.execute(
                     "INSERT OR REPLACE INTO note_vectors (note_id, vec, dim, updated_at) "
                     "VALUES (?, ?, ?, ?)",
                     (note_id, vec_blob, DIM, now),
                 )
+            db.commit()
+        finally:
+            db.close()
+
+        updated += count_nonempty
 
     elapsed = time.perf_counter() - t0
-    print(f"Готово за {elapsed:.1f} с. Обновлено {total} векторов.")
+    print(f"Готово за {elapsed:.1f} с. Обновлено {updated} векторов.")
 
 
 if __name__ == "__main__":
