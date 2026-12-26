@@ -7,7 +7,8 @@ import urllib.request
 
 EMBED_MODEL = os.environ.get("EMBED_MODEL", "bge-m3")
 EMBED_DIM = 1024
-OLLAMA_URL = "http://127.0.0.1:11434/api/embed"
+_OLLAMA_BASE = (os.environ.get("OLLAMA_URL") or "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_URL = _OLLAMA_BASE + "/api/embed"
 
 
 def embed_texts(texts: list[str]) -> list[list[float]]:

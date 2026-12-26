@@ -1,16 +1,17 @@
 """Агентный цикл с tool calling — read-only обёртки над эндпоинтами сервера."""
 import json
+import os
 import re
 import sys
 from datetime import date
 
 import requests
 
-SERVER_URL = "http://127.0.0.1:8123"
-OLLAMA_URL = "http://localhost:11434"
-MODEL = "qwen-fast"
-TIMEOUT = 120
-MAX_STEPS = 5
+SERVER_URL = (os.environ.get("SERVER_URL") or "http://127.0.0.1:8123").rstrip("/")
+OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://localhost:11434").rstrip("/")
+MODEL = os.environ.get("ASSISTANT_MODEL") or "qwen-fast"
+TIMEOUT = int(os.environ.get("TIMEOUT") or "120")
+MAX_STEPS = int(os.environ.get("MAX_STEPS") or "5")
 
 # ---------- Инструменты ----------
 

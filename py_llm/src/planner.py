@@ -8,12 +8,13 @@ import re
 import sqlite3
 import sys
 from datetime import date, datetime, timedelta
+from pathlib import Path
 
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 # Единый источник пути к БД
-DB_PATH = os.environ.get("ASSISTANT_DB_PATH", r"C:\Users\Boss\Documents\chat.db")
+DB_PATH = os.environ.get("ASSISTANT_DB_PATH") or str(Path.home() / "Documents" / "chat.db")
 
 # Формат даты YYYY-MM-DD
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

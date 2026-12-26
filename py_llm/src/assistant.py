@@ -13,8 +13,8 @@ from guards import GuardResult, guard_rerun, run_guards
 WEEKDAYS_RU = ["понедельник", "вторник", "среда", "четверг",
                "пятница", "суббота", "воскресенье"]
 
-OLLAMA_URL = "http://localhost:11434"
-DEFAULT_MODEL = "qwen-fast"
+OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://localhost:11434").rstrip("/")
+DEFAULT_MODEL = os.environ.get("ASSISTANT_MODEL") or "qwen-fast"
 DEFAULT_KEEP_ALIVE = os.environ.get("ASSISTANT_KEEP_ALIVE", "30m")
 
 EXTRACT_SYSTEM = (
