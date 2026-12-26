@@ -7,6 +7,7 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'notes_screen.dart';
 import 'mirror_main.dart';
+import 'chat_reply.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// URL бэкенда. Переопределяется при сборке:
@@ -129,6 +130,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'timestamp': r['timestamp'],
         'latency_ms': r['latency_ms'],
         'status': r['status'],
+        'error_msg': r['error_msg'],
       }).toList());
     });
   }
@@ -167,6 +169,7 @@ class _ChatScreenState extends State<ChatScreen> {
     String? assistantText;
     String status = 'error';
     int? latencyMs;
+    String? errorMsg;
 
     try {
       final t0 = DateTime.now().millisecondsSinceEpoch;
@@ -181,12 +184,16 @@ class _ChatScreenState extends State<ChatScreen> {
 
       if (res.statusCode == 200) {
         final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
-        assistantText = data['response'] as String;
-        status = assistantText.startsWith('Ошибка') ? 'error' : 'ok';
+        final reply = parseChatReply(data);
+        assistantText = reply.text;
+        status = reply.status;
+        errorMsg = reply.error;
         developer.log('Backend OK, latency=${latencyMs}ms', name: 'ChatScreen');
       } else {
-        assistantText = 'Ошибка сервера: ${res.statusCode}';
-        status = 'error';
+        final errReply = parseChatError(res.statusCode, utf8.decode(res.bodyBytes));
+        assistantText = errReply.text;
+        status = errReply.status;
+        errorMsg = errReply.error;
         developer.log('Backend error: ${res.statusCode}',
             name: 'ChatScreen', level: 900);
       }
@@ -220,6 +227,7 @@ class _ChatScreenState extends State<ChatScreen> {
           'assistant_text': assistantText,
           'latency_ms': latencyMs,
           'status': status,
+          'error_msg': errorMsg,
         },
         where: 'id = ?',
         whereArgs: [rowId],
@@ -267,6 +275,37 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (m['status'] == 'fallback')
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.warning_amber_rounded,
+                                      size: 14, color: Colors.orange),
+                                  const SizedBox(width: 4),
+                                  const Text('⚠ fallback — модель не ответила',
+                                      style: TextStyle(
+                                          fontSize: 11, color: Colors.orange)),
+                                ],
+                              ),
+                            ),
+                          if (m['status'] == 'guard_failed')
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.gpp_maybe,
+                                      size: 14, color: Colors.red),
+                                  const SizedBox(width: 4),
+                                  Expanded(
+                                    child: Text('⚠ guard failed',
+                                        style: const TextStyle(
+                                            fontSize: 11,
+                                            color: Colors.red)),
+                                  ),
+                                ],
+                              ),
+                            ),
                           Text(m['assistant']),
                           if (m['latency_ms'] != null)
                             Padding(
