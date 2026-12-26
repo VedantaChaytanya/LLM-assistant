@@ -6,8 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from unittest.mock import patch
 
-from src.server import Handler, assistant
-
+from server import Handler, assistant
 
 class _Capture:
     """Хранит последний вызов _send: (payload, status)."""
