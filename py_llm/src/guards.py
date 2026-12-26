@@ -14,8 +14,6 @@ from dataclasses import dataclass
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
-from db_schema import init_schema
-
 # Импортируем DB_PATH из planner.py — единый источник пути к БД
 from planner import DB_PATH
 
@@ -196,7 +194,6 @@ def _notes_text_and_stems() -> tuple[str, set[str]]:
     Returns:
         (all_text, stems) — текст из title+summary и основы его слов.
     """
-    init_schema(DB_PATH)
     con = sqlite3.connect(DB_PATH)
     try:
         rows = con.execute(
@@ -220,30 +217,6 @@ def _extract_facts(text: str) -> dict:
     # Фильтруем стоп-лист из имён
     facts["name"] = [w for w in facts.get("name", []) if w not in _NAME_STOPLIST]
     return facts
-
-
-def _check_facts_against_notes(facts: dict) -> list[str]:
-    """Проверить извлечённые факты против заметок.
-
-    Возвращает список «не найденных фактов» вида ["date:12.01.2026", "name:Иван"].
-    """
-    init_schema(DB_PATH)
-    con = sqlite3.connect(DB_PATH)
-    try:
-        rows = con.execute(
-            "SELECT title, summary FROM notes"
-        ).fetchall()
-    finally:
-        con.close()
-
-    all_text = " ".join(f"{t} {s}" for t, s in rows if t or s)
-
-    missing: list[str] = []
-    for kind, items in facts.items():
-        for item in items:
-            if item not in all_text:
-                missing.append(f"{kind}:{item}")
-    return missing
 
 
 def _check_facts_for_contradiction(text: str, facts: dict) -> str | None:

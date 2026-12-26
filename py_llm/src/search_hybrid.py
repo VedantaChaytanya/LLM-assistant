@@ -13,7 +13,6 @@ import sqlite3
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 from vec_search import search_by_vector
-from db_schema import init_schema
 from planner import DB_PATH
 
 # Коэффициент буста для заметок, найденных обоими каналами
@@ -38,7 +37,6 @@ def hybrid_search(query: str, top_k: int = 5) -> list[dict]:
 
     Если Ollama недоступна — честно работает только на FTS (лог в консоль).
     """
-    init_schema(DB_PATH)
     con = sqlite3.connect(DB_PATH)
 
     try:

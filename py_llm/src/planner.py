@@ -12,8 +12,6 @@ from datetime import date, datetime, timedelta
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
-from db_schema import init_schema
-
 # Единый источник пути к БД
 DB_PATH = os.environ.get("ASSISTANT_DB_PATH", r"C:\Users\Boss\Documents\chat.db")
 
@@ -62,7 +60,6 @@ def generate_plan(date_str: str | None = None) -> dict:
     # "2026-12-14" < "2026-12-14" — не включается (следующий день).
     next_day = (date.fromisoformat(target) + timedelta(days=1)).strftime("%Y-%m-%d")
 
-    init_schema(DB_PATH)
     con = sqlite3.connect(DB_PATH)
     try:
         rows = con.execute(
