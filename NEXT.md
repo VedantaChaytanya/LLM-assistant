@@ -1,54 +1,69 @@
 # NEXT — одна задача сейчас
 
-**Задача (GigaCode): `server.py` — обернуть вызов `assistant.answer()` в `/api/chat` в `try/except`.** Закрыты `reindex_vectors` (`8c2766c`), `init_schema` (`f35ed10`), env-настройки (`cb05dfc`). Это следующая задача шага 1.
+**Задача (GigaCode): Flutter-клиент — показывать `guard_failed` и `fallback` явно, а не как обычный ответ.** Закрыты `reindex_vectors` (`8c2766c`), `init_schema` (`f35ed10`), env-настройки (`cb05dfc`), `try/except` в `/api/chat` (`4bbfc9c`), фикс импорта теста (`1a47f6f`). Это следующая задача шага 1.
 
 ## Как работать
 1. Сначала **Ask / read-only**: покажи план (`файл:строка`, что меняется) и тесты — на согласование человеку.
 2. После явного «ок» — **Agent**: правки только в перечисленных файлах. Один коммит.
+3. Формат такой же, как в прошлых задачах: `файл:строка` + цитата до/после, чем проверено.
 
-## Что подтверждено по коду (проверено на `cb05dfc`)
-- `server.py:184–190` — `/api/chat`:
-  ```python
-  if self.path == "/api/chat":
-      data = self._read_json()
-      if not data or not data.get("text"):
-          return self._send({"error": "нужен текст в поле 'text'"}, 400)
-      concise = data.get("concise", False)
-      return self._send(assistant.answer(data["text"], concise=concise))
-  ```
-  Вызов `assistant.answer(...)` не обёрнут в `try/except`.
-- Что может вылететь из `answer()` (это не `requests.RequestException`, и `answer()` его не ловит):
-  - `assistant.py:94–96` `_chat`: `resp.json()` может вернуть не тот тип/форму, чем ожидается: `{"message": "строка"}`, `{"message": null}`, JSON-массив и т.п. → `resp.json().get("message", {}).get(...)` даёт `AttributeError`/`TypeError`. (Сам `JSONDecodeError` от `resp.json()` в requests — подкласс `RequestException`, он перехватывается на `assistant.py:116`; а вот корректный JSON неверной формы — нет.)
-  - `assistant.py:122–130`: `run_guards(text)` обёрнут только в `except sqlite3.OperationalError`; любой другой сбой там вылетит наружу.
-  - `build_system_prompt`, `sanitize_answer` и т.п. — тоже не защищены.
-- **Последствие сейчас:** при таком сбое `do_POST` вылетает с исключением — `HTTPServer` (одиночный, `server.py:345`) не отдаёт клиенту JSON-ошибку, ответ обрывается; Flutter получает пустой ответ/ошибку соединения. Другие эндпоинты (`/digest`, `/warmup`, `/plan`, `/organize`, `/search`) уже обёрнуты в `try/except → {"error": str(e)}, 500`.
-- `GET /plan`, `GET /search` — уже с `try/except`. `POST /api/extract` (`server.py:196`) и `/organize` без текста (`server.py:218`) тоже без обёртки — **в эту задачу не входят**, отметь как кандидат на потом.
-- `ruff.toml` для `src/server.py` уже разрешает `BLE001` (широкий `except Exception`) — так что `except Exception` здесь допустим по стилю проекта.
-- Файл `server.py:336–337` — `log_message` печатает строку запроса; `logging`-модуля нет, всё через `print`.
+## Что даёт сервер сейчас (проверено по коду на `1a47f6f`)
+`assistant.py:136–138` возвращает:
+```python
+return {"response": text, "ttft": ttft, "source": source,
+        "guards": guards_result,
+        "guard_failed": not guards_result["all_passed"]}
+```
+- `source` — `"ollama"` или `"fallback"` (`assistant.py:120`); fallback-текст — `f"Привет! Ты спросил: {question}"` (`assistant.py:119`).
+- `guards` — из `run_guards()` (`guards.py:317–344`): `{"rerun": {"passed": bool, "reason": str}, "facts": {"passed": bool, "reason": str}, "all_passed": bool, "reason": str}`.
+- `guard_failed` — `true`, если `guards["all_passed"] == False`; для fallback принудительно `rerun.passed=False, reason="no_answer_after_retry"` (`assistant.py:132–134`).
+
+## Что делает клиент сейчас (проверено)
+`lib/main.dart:182–186`:
+```dart
+if (res.statusCode == 200) {
+  final data = jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>;
+  assistantText = data['response'] as String;
+  status = assistantText.startsWith('Ошибка') ? 'error' : 'ok';
+  developer.log('Backend OK, latency=${latencyMs}ms', name: 'ChatScreen');
+}
+```
+- Читается только `data['response']`; `guard_failed`, `guards`, `source` **не читаются вообще** (проверено поиском по `lib/*.dart` — этих слов нет).
+- Соответственно fallback-эхо «Привет! Ты спросил: …» показывается как обычный ответ; ответ с `guard_failed=true` — тоже.
+- Сохранение в БД: `lib/main.dart:214–227` пишет `assistant_text`, `latency_ms`, `status` в таблицу `chats`; `status` — `'ok'` / `'error'` / `'pending'`; `_loadHistory` (`:104–134`) показывает последние 50 строк (поля `user`, `assistant`, `timestamp`, `latency_ms`, `status`). Колонка `error_msg` в схеме есть (`main.dart:90–94`), но не используется.
+- Отображение: пузырь `:258–282`, снизу строка `'${m['latency_ms']} ms · ${m['status']}'`.
+- `server.py` уже отдаёт ошибку `{"error": ...}, 500` при сбое (задача закрыта), но клиент на не-200 сейчас показывает только «Ошибка сервера: ${res.statusCode}` (`:188`) — текст `error` из JSON не берёт. Это тоже стоит поправить в рамках задачи.
 
 ## Что нужно сделать
-1. В `server.py` в ветке `/api/chat` обернуть `assistant.answer(...)` в `try/except Exception` (можно `except Exception as e:`), и в случае ошибки:
-   - вернуть `self._send({"error": str(e)}, 500)` — в том же формате, что остальные эндпоинты;
-   - напечатать в консоль сообщение об ошибке с типом/трейсбеком (например, `traceback.print_exc()` или `print(f"[api/chat] {type(e).__name__}: {e}")`), чтобы сбой было видно в логе сервера. Выбери один вариант, кратко.
-   - НЕ менять поведение успешного пути: тот же ответ 200 и то же тело, что и сейчас.
-2. **Не менять** `assistant.py` (никаких правок `answer()`/`_chat()` в этой задаче). `answer()` по-прежнему возвращает `{"response", "ttft", "source", "guards", "guard_failed"}`.
-3. **Не менять** `lib/main.dart` — отображение `guard_failed`/fallback в клиенте это следующая отдельная задача.
-4. **Тест** (новый файл `py_llm/tests/test_server_chat_error.py` или по вашему выбору — но отдельный от чужих тестов):
-   - `assistant.answer` бросает исключение (например, `RuntimeError("boom")`) → `POST /api/chat` не пробрасывает исключение, а возвращает 500 и `{"error": "boom"}` (проверить `status` и `payload`);
-   - успешный путь: `assistant.answer` вернул словарь → `_send` получил его с кодом 200, как раньше;
-   - (по желанию) после ошибки следующий вызов снова работает.
-   - Как дёшево тестировать без реального сокета: взять `Handler.__new__(Handler)`, задать `h.path = "/api/chat"`, подменить `Handler._read_json` (возвращает `{"text": "вопрос"}`) и `Handler._send` (складывает `(payload, status)` в список), подменить `server.assistant`. Сеть, Ollama и реальная `chat.db` не нужны.
+1. **Читать поля ответа** в `lib/main.dart`: `source`, `guard_failed`, `guards` (наличие проверять безопасно: `data['guard_failed'] == true`, `data['source'] == 'fallback'`).
+2. **Ввести понятное отображение** для двух случаев (выбери один формат и обоснуй):
+   - `source == 'fallback'` → в пузыре явно видно, что это **заглушка / ответ-эхо**, а не ответ модели (например, отдельная метка/подпись «⚠ fallback — модель не ответила»; можно отдельным цветом/иконкой);
+   - `guard_failed == true` (и это не fallback) → видимая предупреждающая метка, что guard не прошёл; по возможности — `guards.reason` (короткая причина) из ответа.
+   - Успешный обычный ответ (`guard_failed == false`, `source == 'ollama'`) — **выглядит как раньше**, ничего лишнего.
+3. **Статус для БД/истории.** Сейчас `status` ∈ `'ok'/'error'/'pending'`. Предложи, как хранить признак (например, новые значения `'guard_failed'` / `'fallback'` в `status`, или писать в `error_msg`), так чтобы:
+   - после перезапуска приложения `_loadHistory` показывал те же метки (сейчас в `_messages` переносятся только `status`, `assistant`, `latency_ms` — `source`/`guard_failed` из БД не восстанавливаются);
+   - старые записи (`'ok'`, `'error'`, `'interrupted'`, `'pending'`) читались как раньше;
+   - миграция схемы не нужна (новые колонки не добавляем; используем существующие `status` и/или `error_msg`).
+4. **Текст ошибки из JSON на не-200.** Если в ответе есть `error`, показать его (кратко) вместо голого «Ошибка сервера: 500». Формат ответа сервера: `{"error": "..."}, 500`.
+5. **Логика — отдельно от виджета.** Чтобы её можно было тестировать без Flutter-виджетов, вынеси разбор ответа в чистую функцию/класс (например, в новом файле `lib/chat_reply.dart`: функция принимает `Map<String, dynamic>` и возвращает структуру с полями `text`, `status`, `warning` и т.п.). Это рекомендация, не обязателен новый файл — но тест должен быть выполним без HTTP.
+6. **Тесты** (Flutter, `flutter test`):
+   - `flutter analyze` — без новых ошибок (сравни до/после; сторонние warning'и не твои).
+   - Новый `test/chat_reply_test.dart` (или по твоему выбору): разбор ответа — обычный ответ → без предупреждения; `guard_failed=true` → предупреждение; `source='fallback'` → метка fallback; `error` на не-200 → текст ошибки. Плюс, если делаешь виджет-тест — отрисовка метки в пузыре.
+   - Существующий `test/widget_test.dart` («Приложение запускается без падений») не ломать.
 
 ## Границы
-- Менять только `py_llm/src/server.py` (+ новый тестовый файл).
-- Не трогать: `assistant.py`, `guards.py`, `planner.py`, `search_hybrid.py`, `vec_search.py`, `db_schema.py`, `reindex_vectors.py`, `embedder.py`, `agent.py`, `lib/**`, `backend/**`, `docs/specs/`, «Рамаяну», «Зеркало», eval-набор.
-- Не менять тексты/коды существующих ошибок (400 «нужен текст в поле 'text'» и т.п.).
-- Один коммит: `fix: handle assistant.answer errors in /api/chat` (или близкий по смыслу).
+- Менять только `lib/main.dart` (+ при необходимости новый `lib/chat_reply.dart`), добавлять новые тесты в `test/`. Другие экраны (`lib/notes_screen.dart`, `lib/mirror_*.dart`) не трогать.
+- **Не менять сервер и Python-код** (`py_llm/**`) — контракт ответа уже есть; `backend/**` не трогать.
+- **Не менять схему БД** (`chats`): новые колонки не добавлять, `version` не поднимать (только использовать существующие `status`/`error_msg`).
+- Не трогать `docs/specs/`, «Рамаяну», «Зеркало», eval-набор.
+- Не менять зависимость `material_ui` и прочие пакеты; новых зависимостей не добавлять.
+- Один коммит: `feat(client): surface guard_failed and fallback in chat`.
 
-## Готово, когда
-- `python -m pytest py_llm/tests -q` — все зелёные (64 + новые).
-- `python -m ruff check py_llm/ --output-format=concise` — чисто.
-- В отчёте: `файл:строка` + цитата до/после, вывод тестов и линтера, SHA коммита, что именно теперь попадёт в лог при сбое.
+## Проверка (важно — запускай из нужной папки)
+- Из корня репозитория: `flutter analyze` (или `flutter analyze lib test`); `flutter test`.
+- Если Flutter в PATH не находится — используй полный путь `C:\Users\Boss\Flutter\flutter\bin\flutter.bat` или сообщи, что запустить не смог.
+- `python -m pytest py_llm/tests -q` — должен остаться зелёным (68 passed; ты Python-код не трогаешь).
+- В отчёте: `файл:строка` до/после, какие значения `status` выбрал и почему, вывод `flutter analyze`/`flutter test` (до и после, если возможно), SHA коммита.
 
 ## После этой задачи
-Клиент Flutter: показывать `guard_failed` и fallback явно, а не как обычный ответ (`lib/main.dart:182–185`) — отдельная задача. Потом `[23]` RAG в `/api/chat` (sources + порог) и память диалога. Переписать `NEXT.md` под одну из них.
+Шаг 1 (стабилизация) закрыт. Дальше главная цель — **`[23]` RAG в `/api/chat`** (поиск по заметкам → промпт с заметками → `sources` в ответе, порог релевантности) и **память диалога** (последние N сообщений в контекст). Это будет отдельная задача; переписать `NEXT.md` под неё.
