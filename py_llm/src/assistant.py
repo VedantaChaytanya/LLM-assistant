@@ -9,6 +9,7 @@ import time
 import requests
 
 from guards import GuardResult, guard_rerun, run_guards
+from search_hybrid import hybrid_search
 
 WEEKDAYS_RU = ["понедельник", "вторник", "среда", "четверг",
                "пятница", "суббота", "воскресенье"]
@@ -16,6 +17,19 @@ WEEKDAYS_RU = ["понедельник", "вторник", "среда", "чет
 OLLAMA_URL = (os.environ.get("OLLAMA_URL") or "http://localhost:11434").rstrip("/")
 DEFAULT_MODEL = os.environ.get("ASSISTANT_MODEL") or "qwen-fast"
 DEFAULT_KEEP_ALIVE = os.environ.get("ASSISTANT_KEEP_ALIVE", "30m")
+
+# Порог релевантности для RAG-источников
+# hybrid_search возвращает разные шкалы:
+#   fts     → abs(bm25)/(1+abs(bm25)) ∈ [0, 1)
+#   vector  → косинус ∈ [0, 1]
+#   both    → косинус * 2.0 ∈ [0, 2]
+# Единый порог 0.4 — сознательное упрощение:
+#   FTS ≥0.4 — умеренное лексическое совпадение;
+#   vector ≥0.4 — косинус ≈ "довольно похож";
+#   both ≥0.4 → косинус ≥0.2 — мягче, т.к. уже буст.
+# Калибровка — после v1.0.
+RAG_TOP_K = 3
+RAG_THRESHOLD = 0.4
 
 EXTRACT_SYSTEM = (
     "Ты классификатор реплик личного журнала. Реши, стоит ли сохранить реплику как заметку.\n"
@@ -96,26 +110,51 @@ class Assistant:
         return resp.json().get("message", {}).get("content", "").strip()
 
     def answer(self, question: str, concise: bool = False) -> dict:
+        # RAG: поиск релевантных заметок (не входит в ttft)
+        sources: list[dict] = []
+        rag_notes: list[dict] = []
+        try:
+            hits = hybrid_search(question, top_k=10)
+            rag_notes = [h for h in hits if h["score"] >= RAG_THRESHOLD][:RAG_TOP_K]
+            sources = [
+                {"id": h["id"], "title": h["title"], "score": h["score"]}
+                for h in rag_notes
+            ]
+        except Exception as e:  # noqa: BLE001
+            # Поиск не должен ронять чат: если hybrid_search/векторный канал
+            # упал (нет Ollama, БД недоступна), отвечаем без источников.
+            print(f"[RAG] поиск упал: {type(e).__name__}: {e}")
+
         start = time.perf_counter()
         text = ""
         source = "ollama"
         rerun_first: GuardResult | None = None
         system = build_system_prompt(concise)
+
+        if rag_notes:
+            notes_block = "Найденные заметки:\n" + "\n".join(
+                f"- {n['title']}: {n['summary']}" for n in rag_notes
+            )
+            user_content = f"{notes_block}\n\nВопрос: {question}"
+        else:
+            user_content = question
+
         try:
             text = self._chat([
                 {"role": "system", "content": system},
-                {"role": "user", "content": question},
+                {"role": "user", "content": user_content},
             ])
             rerun_first = guard_rerun(text)
             if not rerun_first.passed:
                 text = self._chat([
                     {"role": "system", "content": system},
-                    {"role": "user", "content": question},
+                    {"role": "user", "content": user_content},
                 ])
                 rerun_first = guard_rerun(text)  # recheck second attempt
         except requests.RequestException:
             text = ""
         if not text or (rerun_first is not None and not rerun_first.passed):
+            sources = []
             text = f"Привет! Ты спросил: {question}"
             source = "fallback"
         ttft = time.perf_counter() - start
@@ -135,7 +174,8 @@ class Assistant:
         text = sanitize_answer(text)
         return {"response": text, "ttft": ttft, "source": source,
                 "guards": guards_result,
-                "guard_failed": not guards_result["all_passed"]}
+                "guard_failed": not guards_result["all_passed"],
+                "sources": sources}
 
     def extract_note(self, text: str) -> dict:
         try:

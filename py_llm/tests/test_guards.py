@@ -42,6 +42,7 @@ def _isolated_db(tmp_path, monkeypatch):
     con.commit()
     con.close()
     monkeypatch.setattr("guards.DB_PATH", str(db_path))
+    monkeypatch.setattr("assistant.hybrid_search", lambda q, top_k=5: [])
     yield
 
 
