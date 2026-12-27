@@ -18,13 +18,14 @@ from planner import DB_PATH
 # Коэффициент буста для заметок, найденных обоими каналами
 _BOOST = 2.0
 
-# Спецсимволы FTS5, которые ломают MATCH-запрос
-_FTS_SPECIAL = re.compile(r"[\(\)\*\+\-\"\'\<\>\~\[\]\{\}\(\)]")
+# Слова запроса: только \w (буквы/цифры/_), без знаков препинания и FTS-операторов
+_WORD_RE = re.compile(r"\w+", re.UNICODE)
 
 
 def _sanitize_fts(q: str) -> str:
-    """Убрать спецсимволы FTS5, которые ломают MATCH-синтаксис."""
-    return _FTS_SPECIAL.sub(" ", q).strip()
+    """Слова запроса через OR: FTS5 не падает на ?, :, ., ! и других знаках."""
+    words = _WORD_RE.findall(q.lower())
+    return " OR ".join(words)
 
 
 def hybrid_search(query: str, top_k: int = 5) -> list[dict]:
@@ -42,15 +43,16 @@ def hybrid_search(query: str, top_k: int = 5) -> list[dict]:
     try:
         # ---- Канал FTS ----
         q_fts = _sanitize_fts(query)
-        q_escaped = q_fts.replace('"', '""')
-        fts_rows = con.execute(
-            "SELECT n.id, n.title, n.summary, bm25(notes_fts) AS bm25_score "
-            "FROM notes_fts f "
-            "JOIN notes n ON n.id = f.rowid "
-            "WHERE notes_fts MATCH ? "
-            "ORDER BY bm25(notes_fts) LIMIT 10",
-            (q_escaped,),
-        ).fetchall()
+        fts_rows = []
+        if q_fts:
+            fts_rows = con.execute(
+                "SELECT n.id, n.title, n.summary, bm25(notes_fts) AS bm25_score "
+                "FROM notes_fts f "
+                "JOIN notes n ON n.id = f.rowid "
+                "WHERE notes_fts MATCH ? "
+                "ORDER BY bm25(notes_fts) LIMIT 10",
+                (q_fts,),
+            ).fetchall()
         fts_map = {r[0]: {"id": r[0], "title": r[1], "summary": r[2],
                            "bm25_score": r[3]}
                     for r in fts_rows}

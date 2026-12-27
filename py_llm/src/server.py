@@ -76,15 +76,16 @@ class Handler(BaseHTTPRequestHandler):
                 # FTS-поиск по чатам (векторного индекса для чатов нет)
                 # Санитизация: убираем спецсимволы FTS5, которые ломают MATCH
                 q_chat = _sanitize_fts(q)
-                q_escaped = q_chat.replace('"', '""')
                 con = sqlite3.connect(DB_PATH)
-                chat_rows = con.execute(
-                    "SELECT c.id, c.user_text FROM chats_fts f "
-                    "JOIN chats c ON c.id = f.rowid "
-                    "WHERE chats_fts MATCH ? "
-                    "ORDER BY bm25(chats_fts) LIMIT 10",
-                    (q_escaped,),
-                ).fetchall()
+                chat_rows = []
+                if q_chat:
+                    chat_rows = con.execute(
+                        "SELECT c.id, c.user_text FROM chats_fts f "
+                        "JOIN chats c ON c.id = f.rowid "
+                        "WHERE chats_fts MATCH ? "
+                        "ORDER BY bm25(chats_fts) LIMIT 10",
+                        (q_chat,),
+                    ).fetchall()
                 con.close()
                 for r in chat_rows:
                     results.append({"id": r[0], "title": None, "summary": r[1], "source": "chat"})
