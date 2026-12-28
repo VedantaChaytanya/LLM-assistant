@@ -109,7 +109,8 @@ class Assistant:
         resp.raise_for_status()
         return resp.json().get("message", {}).get("content", "").strip()
 
-    def answer(self, question: str, concise: bool = False) -> dict:
+    def answer(self, question: str, concise: bool = False,
+               history: list[dict] | None = None) -> dict:
         # RAG: поиск релевантных заметок (не входит в ttft)
         sources: list[dict] = []
         rag_notes: list[dict] = []
@@ -139,17 +140,16 @@ class Assistant:
         else:
             user_content = question
 
+        messages = [{"role": "system", "content": system}]
+        if history:
+            messages.extend(history)
+        messages.append({"role": "user", "content": user_content})
+
         try:
-            text = self._chat([
-                {"role": "system", "content": system},
-                {"role": "user", "content": user_content},
-            ])
+            text = self._chat(messages)
             rerun_first = guard_rerun(text)
             if not rerun_first.passed:
-                text = self._chat([
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user_content},
-                ])
+                text = self._chat(messages)
                 rerun_first = guard_rerun(text)  # recheck second attempt
         except requests.RequestException:
             text = ""

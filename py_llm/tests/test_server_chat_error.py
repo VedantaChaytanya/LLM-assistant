@@ -1,6 +1,7 @@
 """Тесты обёртки try/except вокруг assistant.answer() в /api/chat."""
 import sys
 import os
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -21,6 +22,12 @@ class _Capture:
 def _make_handler():
     """Создать Handler без сокета."""
     return Handler.__new__(Handler)
+
+
+@pytest.fixture(autouse=True)
+def _no_history(monkeypatch):
+    """Отключить реальную БД -- server.py вызывает load_recent_history."""
+    monkeypatch.setattr("server.load_recent_history", list)
 
 
 # ---------- ошибка assistant.answer ----------
@@ -93,7 +100,7 @@ def test_chat_error_then_success():
 
     call_count = [0]
 
-    def answer_side_effect(text, concise=False):
+    def answer_side_effect(text, concise=False, history=None):
         call_count[0] += 1
         if call_count[0] == 1:
             raise RuntimeError("boom")

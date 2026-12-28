@@ -14,6 +14,37 @@ from vec_search import search_by_vector
 from search_hybrid import hybrid_search, _sanitize_fts
 from planner import generate_plan, DB_PATH
 
+HISTORY_TURNS = 3
+
+
+def load_recent_history(limit: int = HISTORY_TURNS) -> list[dict]:
+    """Вернуть последние limit пар (user, assistant) из chats, status='ok'."""
+    con = None
+    try:
+        con = sqlite3.connect(DB_PATH)
+        rows = con.execute(
+            "SELECT user_text, assistant_text FROM chats "
+            "WHERE status = 'ok' AND assistant_text IS NOT NULL "
+            "  AND assistant_text != '' "
+            "ORDER BY id DESC LIMIT ?",
+            (limit,),  # 1 строка = 1 пара; limit=3 → 3 строки
+        ).fetchall()
+    except sqlite3.Error as e:
+        print(f"[history] error loading: {e}")
+        return []
+    finally:
+        if con is not None:
+            con.close()
+
+    # rows — от newest к oldest (DESC). reversed() → oldest к newest.
+    # Для каждой пары: user, assistant.
+    result = []
+    for user_text, assistant_text in reversed(rows):
+        result.append({"role": "user", "content": user_text})
+        result.append({"role": "assistant", "content": assistant_text})
+    return result
+
+
 assistant = Assistant()
 
 
@@ -189,8 +220,9 @@ class Handler(BaseHTTPRequestHandler):
             if not data or not data.get("text"):
                 return self._send({"error": "нужен текст в поле 'text'"}, 400)
             concise = data.get("concise", False)
+            history = load_recent_history()
             try:
-                answer = assistant.answer(data["text"], concise=concise)
+                answer = assistant.answer(data["text"], concise=concise, history=history)
             except Exception as e:
                 traceback.print_exc()
                 return self._send({"error": str(e)}, 500)
