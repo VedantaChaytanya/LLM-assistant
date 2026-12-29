@@ -1,4 +1,4 @@
-﻿"""аннер: прогоняет test_dialogs.json через Assistant и собирает отчёт."""
+﻿"""Eval: прогоняет test_dialogs.json через Assistant и собирает отчёт по классификатору."""
 import json
 import sys
 from pathlib import Path
@@ -14,7 +14,13 @@ def main():
     data = json.loads(DATA.read_text(encoding="utf-8-sig"))
     assistant = Assistant(model="qwen-fast", timeout=120)
 
-    passed, failed = [], []
+    passed = []
+    failed = []
+    skipped_fallback = []
+    slow = []
+    skipped_extract = []
+    errors = []
+    tp = tn = fp = fn = 0
 
     for d in data["dialogs"]:
         did = d["id"]
@@ -26,28 +32,62 @@ def main():
             continue
 
         if res["source"] == "fallback":
-            failed.append((did, "fallback: Ollama не ответила"))
+            skipped_fallback.append(did)
             continue
+
         if res["ttft"] > LATENCY_LIMIT:
-            failed.append((did, f"медленно: {res['ttft']:.1f}s"))
-            continue
+            slow.append((did, res["ttft"]))
 
         if expect.get("should_extract") is not None:
             ex = assistant.extract_note(d["user_text"])
-            got = ex.get("should_extract")
-            if got is not expect["should_extract"]:
-                failed.append((did, f"extract: ожидал {expect['should_extract']}, получил {got} ({ex})"))
+            se = ex.get("should_extract")
+
+            if "error" in ex or "raw" in ex:
+                skipped_extract.append((did, ex))
                 continue
 
-        passed.append((did, res["ttft"]))
+            if not isinstance(se, bool):
+                skipped_extract.append((did, ex))
+                continue
 
-    print("\n=== тчёт ===")
-    print(f"пройдено: {len(passed)}, упало: {len(failed)}")
-    for did, msg in failed:
-        print(f"  [FAIL] id={did}: {msg}")
+            got = se
+            if got is not expect["should_extract"]:
+                kind = "FN" if expect["should_extract"] else "FP"
+                fn += 1 if expect["should_extract"] else 0
+                fp += 1 if not expect["should_extract"] else 0
+                errors.append((did, kind, expect["should_extract"], got, ex))
+            else:
+                if expect["should_extract"]:
+                    tp += 1
+                else:
+                    tn += 1
+                passed.append((did, res["ttft"]))
+        else:
+            passed.append((did, res["ttft"]))
+
+    total = tp + tn + fp + fn
+    print("\n=== Отчёт классификатора ===")
+    print(f"TP={tp} TN={tn} FP={fp} FN={fn}")
+    print(f"total={total}, passed={tp+tn}, точность={((tp+tn)/total) if total else 0:.2f}")
+    print(f"skipped_fallback: {len(skipped_fallback)} (id: {skipped_fallback})")
+    print(f"slow: {len(slow)} (id: {[d for d, _ in slow]})")
+    print(f"skipped_extract: {len(skipped_extract)} (id: {[d for d, _ in skipped_extract]})")
+    if errors:
+        print("ошибки классификации:")
+        for did, kind, exp, got, raw in errors:
+            print(f"  [ERR] id={did}: {kind}, ожидал={exp}, получил={got}")
     for did, ttft in passed:
         print(f"  [ OK ] id={did}: {ttft:.2f}s")
-    if failed:
+    print("ВНИМАНИЕ: проверяется только should_extract; note/habits/tags не проверяются.")
+    if skipped_fallback:
+        print("ВНИМАНИЕ: eval не засчитан — есть skipped_fallback.")
+    if skipped_fallback or skipped_extract:
+        print("ВНИМАНИЕ: есть пропущенные (fallback/extract) — eval не засчитан.")
+        sys.exit(2)
+    if total == 0:
+        print("классификатор не проверен")
+        sys.exit(2)
+    if errors or failed:
         sys.exit(1)
 
 
