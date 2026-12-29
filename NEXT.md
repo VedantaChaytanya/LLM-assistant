@@ -1,92 +1,63 @@
 # NEXT — одна задача сейчас
 
-**Задача (GigaCode): `[24]` Память диалога — последние реплики в контекст `/api/chat`.** Шаги `[23]` RAG (`068c808`) и `[23.1]` фикс FTS (`05b22a4`) закрыты. Начни с плана.
+**Задача (GigaCode): `[25]` Eval-набор: починить повреждённые тексты и получить достоверный baseline классификатора заметок.** Шаг `[24]` память диалога закрыт (`e8a73f4`). Сначала **Ask / read-only** — пришли план.
 
 ## Как работать
 
-1. Сначала **Ask / read-only**: покажи план (`файл:строка`, что меняется) и список тестов — на согласование человеку. В плане явно опиши: откуда берётся история, какие записи в неё попадают, как меняется сигнатура `answer()` и вызов из `/api/chat`.
+1. **Ask / read-only:** покажи план (`файл:строка`, что меняется) и список тестов — на согласование. Ничего не редактируй до «ок».
 2. После явного «ок» — **Agent**: правки только в перечисленных файлах.
-3. Отчёт: `файл:строка` + цитата до/после, чем проверено, вывод тестов и линтера, SHA.
+3. Отчёт: `файл:строка` + цитата до/после, чем проверено, вывод тестов/линтера и eval, SHA.
 
-## Что подтверждено по коду (проверено на `05b22a4`)
+## Что подтверждено по коду (на `e8a73f4`)
 
-- **Памяти диалога нет.** `assistant.py:112` — `answer(self, question: str, concise: bool = False)`; в `_chat` уходят только system и текущий user (`assistant.py:143–146`), и тот же список на retry (`:149–152`). Прошлые реплики в модель не попадают.
-- **Клиент шлёт только текст:** `lib/main.dart:180` — `body: utf8.encode(jsonEncode({'text': text}))`. До POST клиент вставляет строку в `chats` со `status: 'pending'` (`main.dart:158–165`) и потом обновляет её после ответа (`:224–234`); статусы — `ok` / `error` / `guard_failed` / `fallback` / `interrupted`. Клиент в эту задачу не трогаем.
-- **Одна БД у клиента и сервера.** Клиент открывает `join(getApplicationDocumentsDirectory(), 'chat.db')` (`main.dart:88–89` → `C:\Users\Boss\Documents\chat.db`); `planner.py:17` — `DB_PATH = os.environ.get("ASSISTANT_DB_PATH") or str(Path.home() / "Documents" / "chat.db")`. `server.py:15` уже импортирует `DB_PATH`; сервер уже читает `chats` (`server.py:151`, `:248`). Значит, историю может читать сервер — без изменений клиента и схемы.
-- **Таблица `chats`** (`db_schema.py:10–18`): `id, user_text, assistant_text, timestamp, latency_ms, status, error_msg`. Индекса по `status` нет — для LIMIT 3 это не важно.
-- **`/api/chat`** (`server.py:187–197`) сейчас: `assistant.answer(data["text"], concise=concise)` — параметра истории нет.
-- **Кого заденет новая сигнатура.** `test_server_chat_error.py:96` — `def answer_side_effect(text, concise=False):`; если `/api/chat` начнёт передавать `history=...`, этот мок упадёт с `TypeError` → тест `test_chat_error_then_success` упадёт. Мок нужно обновить (`history=None` в сигнатуре). `run_eval.py:23` зовёт `assistant.answer(d["user_text"])` — при `history=None` по умолчанию всё по-старому. Тесты `test_guards.py`, `test_rag_chat.py`, `test_smoke.py` зовут `answer(...)` без нового аргумента — тоже не должны сломаться.
-- **Сейчас:** `python -m pytest py_llm/tests -q` → 84 collected: 80 passed + 4 skipped (skip — `test_smoke.py`: Ollama не отвечала на 11434), ruff clean. Если Ollama запущена — 84 passed.
+- **Файл валидный JSON, 15 диалогов, но 8 из 15 текстов повреждены** (`py_llm/tests/test_dialogs.json`): у 7 срезан первый символ, у одного добавлен ведущий пробел:
+  - строка 3, id 1: `оманда` → `Команда`;
+  - строка 6, id 4: `ривет` → `Привет`;
+  - строка 7, id 5: `оставил` → `Поставил`;
+  - строка 8, id 6: ` vim` → `vim` (убрать ведущий пробел);
+  - строка 9, id 7: `аметил` → `Заметил`;
+  - строка 13, id 11: `авёл` → `Завёл`;
+  - строка 16, id 14: `обавил` → `Добавил`;
+  - строка 17, id 15: `еня` → `Меня`.
+- Эти обрезки есть и в первой версии файла (`6f642df`); чистого исходника в git нет — восстановление по смыслу, поэтому в плане нужен точный список до/после и подтверждение человека. Остальные слова не переписывать; `id 9` в текущем файле уже `Сегодня сделал коммит…` (в `6f642df` было `пять сделал…`) — не трогать без отдельного решения.
+- **Промпт классификатора тоже повреждён:** `py_llm/src/assistant.py:53` — `'Реплика: "Пять обедаю за компьютером и не замечаю вкуса еды" → '` — здесь «Пять» вместо «Опять». Менять только этот пример; логику, промпт-правила и модель не трогать.
+- **`run_eval.py` проверяет не всё, что заявлено набором:** `test_dialogs.json` хранит только `expect.should_extract` (у части ещё `habits`), а `run_eval.py:35–40` сверяет только `should_extract`; `note`/`habits` не проверяются. В `6f642df` были ещё `expect.note`/`tags`/`category` — в текущем файле их нет; не восстанавливать их «как будто eval их проверяет».
+- **`run_eval.py` смешивает две вещи:** сначала зовёт `assistant.answer` (строка 23) и проверяет `res["ttft"] > 35.0` (строки 31–33), затем зовёт `assistant.extract_note` (строка 36). `ttft` — это время чат-ответа, а не время классификатора; ошибка «медленно» не про качество извлечения.
+- **Мусор в строках-докстрингах:** `run_eval.py:1` — `"""аннер:`; `:44` — `=== тчёт ===`; `patch_dataset.py:1` — `"""атч датасета:`. На работу не влияет, но глаз режет — можно поправить в этом же плане.
+- **Цифры «13/15» / «12/15» из истории недостоверны** — они получены на повреждённом наборе; до починки на них нельзя ссылаться.
 
 ## Что нужно сделать
 
-### 1. `assistant.py` — принять историю и вставить её в сообщения
+### 1. Починить тексты (без изменения ярлыков)
 
-```python
-def answer(self, question: str, concise: bool = False,
-           history: list[dict] | None = None) -> dict:
-```
+- `py_llm/tests/test_dialogs.json` — 8 правок из списка выше; `id`, число диалогов (15), `expect.should_extract` и `habits` не менять.
+- `py_llm/src/assistant.py:53` — «Пять» → «Опять» (только этот пример в `EXTRACT_SYSTEM`).
+- `py_llm/tests/run_eval.py:1,44` и `py_llm/tests/patch_dataset.py:1` — поправить битые докстринги/заголовки.
 
-- `history` — список сообщений чата `[{"role": "user"|"assistant", "content": str}, ...]` в хронологическом порядке; `None`/`[]` — как сейчас.
-- Сообщения для `_chat`: system → история → текущий user с RAG-блоком:
+### 2. Сделать прогон пригодным для baseline
 
-```python
-messages = [{"role": "system", "content": system}]
-if history:
-    messages.extend(history)
-messages.append({"role": "user", "content": user_content})
-```
+- В `run_eval.py` показывать итог классификатора по `should_extract`: **TP/TN/FP/FN**, точность (например `passed/total`) и список ошибок с `id`, ожидаемым и полученным значением. Формат — простой текстовый вывод; зависимостей не добавлять.
+- Не смешивать в зачёт классификатора задержку чат-ответа: либо убрать проверку `ttft` из eval классификатора, либо явно вывести её отдельной меткой, не влияющей на `passed` классификатора. Выбор обоснуй в плане.
+- Проверять, что JSON читается и содержит 15 диалогов; добавь офлайн-тест целостности набора (например `py_llm/tests/test_eval_dataset.py`): 15 уникальных `id`, непустой `user_text` без ведущих пробелов, известные обрезанные начала (`оманда`, `ривет`, `оставил`, `аметил`, `авёл`, `обавил`, `еня`) отсутствуют, `expect.should_extract` — bool. Тест не должен требовать Ollama.
 
-- **Оба** вызова `self._chat` (первый и retry после `guard_rerun` fail) получают один и тот же `messages`.
-- `user_content` (с «Найденные заметки…» и вопросом) остаётся только в **текущем** user-сообщении; историю RAG-блоком не дополнять. `sources`, `ttft`, `guards`, `guard_failed` не меняются.
+### 3. Живой прогон после правок
 
-### 2. `server.py` — читать историю из `chats` и передавать её
+- Запустить eval на живой модели `qwen-fast` (Ollama с `OLLAMA_MODELS=D:\ollama_models`, можно временный порт 11436 и копия `chat.db`, как в прошлых проверках). В отчёте: дата, модель, команда, сколько диалогов, `TP/TN/FP/FN`, список ошибок по `id`, факт `fallback` (если модель недоступна — eval не засчитан).
+- Если GigaCode не может запускать команды — написать в отчёте «живой прогон не делал», а команду и вывод даст пользователь. Не выдавать числа без прогона.
 
-- Константа `HISTORY_TURNS = 3` — последние **3 пары** (6 сообщений). Обоснование в отчёте: локальная 1.5b и контекст 4096 токенов — больше не нужно.
-- Хелпер `load_recent_history(limit: int = HISTORY_TURNS) -> list[dict]`:
-  - SQL: только завершённые успешные ответы — `status = 'ok'` и `assistant_text` не NULL/пустой; `ORDER BY id DESC LIMIT ?`, затем развернуть в хронологический порядок;
-  - из каждой строки — два сообщения: `{"role": "user", "content": user_text}`, `{"role": "assistant", "content": assistant_text}`;
-  - ошибка БД (`sqlite3.Error`) → `return []` (+ `print`), чат не падает.
-- **Почему только `status='ok'`:** текущий вопрос клиент уже вставил как `pending` до POST — он не попадёт в историю; `error`/`fallback` (заглушки «Привет! Ты спросил: …»)/`guard_failed` (ответ забракован guard)/`interrupted` в контекст не берём. Это решение зафиксировано — не менять.
-- `/api/chat` (`server.py:187–197`):
+## Границы
 
-```python
-history = load_recent_history()
-answer = assistant.answer(data["text"], concise=concise, history=history)
-```
-
-  Если `load_recent_history` упал — не 500, а ответ без истории (`[]`).
-- Историю читать в `/api/chat` **до** `assistant.answer(...)`; клиент и `db_schema.py` не менять.
-
-### 3. Тесты — офлайн, без Ollama и прод-БД
-
-Новый `py_llm/tests/test_dialog_memory.py` (можно разбить на два файла, но тогда скажи в отчёте):
-
-- `answer(..., history=[...])`: в `_chat` сообщения идут в порядке system → history(user/assistant) → текущий user; история не попадает в system и не заменяет текущий вопрос; `sources` работает как раньше (заметки — только в текущем user-сообщении);
-- `history=None` / `history=[]`: в `_chat` только system + user (как было);
-- retry: повторный `_chat` тоже содержит историю;
-- `load_recent_history` на временной БД (monkeypatch `server.DB_PATH` на `tmp_path`): возвращает только `ok`-строки с непустым `assistant_text`, в хронологическом порядке парами user/assistant; исключает `pending`, `error`, `fallback`, `guard_failed`, `interrupted` и пустой `assistant_text`; соблюдает `limit`; при ошибке БД возвращает `[]`;
-- `/api/chat` передаёт `history` в `assistant.answer` (замокать `server.load_recent_history` и `server.assistant.answer`, проверить kwarg).
-
-Плюс:
-
-- обновить мок в `test_server_chat_error.py:96` → `def answer_side_effect(text, concise=False, history=None):`;
-- все существующие тесты (`test_guards.py`, `test_rag_chat.py`, `test_server_chat_error.py`, `test_fts_*.py`, остальные) остаются зелёными; 84 + новые. В тестах, где `answer()` вызывается напрямую, `history` не передаётся — должно работать по умолчанию (`history=None`).
-
-### 4. Границы
-
-- Менять: `py_llm/src/assistant.py`, `py_llm/src/server.py`, `py_llm/tests/test_server_chat_error.py`, новый `py_llm/tests/test_dialog_memory.py`.
-- Не менять: `lib/**`, `backend/**`, `db_schema.py`, `guards.py`, `planner.py`, `search_hybrid.py`, `vec_search.py`, `embedder.py`, `agent.py`, `reindex_vectors.py`, `docs/specs/`, «Рамаяну», «Зеркало», eval-набор.
-- Не добавлять зависимостей; схему БД не менять.
-- Один коммит: `feat: add dialog history to /api/chat`.
+- Можно менять: `py_llm/tests/test_dialogs.json`, `py_llm/src/assistant.py` (только строку 53), `py_llm/tests/run_eval.py`, `py_llm/tests/patch_dataset.py` (только докстринг), новый `py_llm/tests/test_eval_dataset.py`.
+- **Не менять:** логику `answer`/`extract_note`, `EXTRACT_SYSTEM` (кроме битого примера), `server.py`, `guards.py`, `search_hybrid.py`, `db_schema.py`, `lib/**`, `backend/**`, `docs/specs/`; не добавлять зависимостей; не менять схему БД.
+- `STATUS.md`/`NEXT.md` GigaCode не правит — их обновит ревьюер после отчёта.
 
 ## Готово, когда
 
-- `python -m pytest py_llm/tests -q` — все зелёные (84 + новые; число назови в отчёте), офлайн.
-- `python -m ruff check py_llm/ --output-format=concise` — чисто.
-- В отчёте: сигнатура `answer`, как формируется `messages`, SQL `load_recent_history`, что исключено из истории и почему, вывод тестов/линтера, SHA.
-- Живая проверка (если Ollama и сервер запущены): задать вопрос → задать уточняющий вопрос («а почему?») → во втором запросе в `_chat` есть предыдущая пара. Если не проверялось — явно написать.
+- Тексты восстановлены; JSON валиден; 15 диалогов; в набор не попали известные обрезки.
+- `py -3 -m ruff check py_llm/ --output-format=concise` — чисто; `pytest` — все зелёные (93 + новые; назвать фактическое число); новый тест целостности офлайн.
+- В отчёте — живой вывод `run_eval.py` с `TP/TN/FP/FN` и ошибками по `id`; отдельно отмечено, что `note`/`habits` не проверяются.
+- Один коммит (номер SHA в отчёте).
 
 ## После этой задачи
 
-eval-набор и один бэкенд; затем `NEXT.md` переписать под одну задачу.
+Один бэкенд (`backend/` и `test_sanitize.py`), затем долг шага 3: logging вместо print, N+1 в `/digest`, `ThreadingHTTPServer`, CI; `NEXT.md` переписать под одну задачу.
