@@ -1,4 +1,4 @@
-﻿# PROJECT_MAP — карта проекта LLM-assistant: код + замысел
+# PROJECT_MAP — карта проекта LLM-assistant: код + замысел
 
 _Составлено 2026-12-23 на `412e275`; **обновлено 2026-12-29** по локальному репозиторию `C:\Users\Boss\LLM-assistant-git` (HEAD `11445f3`, ветка `main`, совпадает с `origin/main`). Карта описывает две вещи и не смешивает их: **что работает сейчас** (проверено по коду на `11445f3`) и **куда проект задуман** (по документам-замыслам). Номера строк — на `11445f3`; при правках сверяйте номера. Что изменилось с 23.12: `8c2766c` reindex_vectors, `f35ed10` init_schema, `cb05dfc` env, `4bbfc9c`/`1a47f6f` try/except в `/api/chat`, `16732d2` клиент guard_failed/fallback, `068c808` RAG в `/api/chat`, `05b22a4` FTS-санитайзер, `e8a73f4` память диалога, `e2c3713`/`11445f3` доки._
 
@@ -54,7 +54,7 @@ backend/main.py — удалён из репо в [26] (30.12.2026); в исто
 | `py_llm/src/reindex_vectors.py` | бэкфилл `note_vectors`; фильтр `paired` / `zip(filtered_notes, embeddings)` — баг исправлен (`8c2766c`) | работает |
 | `py_llm/src/agent.py` | CLI-цикл read-only с tool calling; к серверу/клиенту не подключён | есть, не в UI |
 | `py_llm/src/fence.py`, `trust_levels.py` | скелеты (сценарии 6–7 части 2): периметр+цепочка подтверждений; уровни OWN/NOTE/UNVERIFIED и `build_context` | не импортируются, **задел на вехи 7–8** |
-| `backend/main.py` | удалён из репо [26] (30.12.2026, в истории git остался) |
+| `backend/main.py` | FastAPI :8000, свой RAG (RRF), `/chat`, `/health` | удалён из репо [26] (в истории git остался) |
 | `lib/main.dart` | `MyApp`, вкладки, `ChatScreen` (kBackendUrl 16–19; `chat.db` 87–90; `/api/chat` 176–187); `guard_failed`/`fallback` показываются (:278–292) | работает |
 | `lib/chat_reply.dart` | `parseChatReply` (35–67), `parseChatError` (74): статусы `ok`/`error`/`guard_failed`/`fallback`; `source` и `guards.reason` читаются | работает; тесты `test/chat_reply_test.dart` |
 | `lib/notes_screen.dart` | `/notes`, `/organize`, `/note_feedback` | работает |
@@ -133,7 +133,7 @@ backend/main.py — удалён из репо в [26] (30.12.2026); в исто
 - **Клиент показывает** `guard_failed`/`fallback`: `lib/chat_reply.dart:43–67` читает `source` и `guard_failed` (+ `guards.reason`), `lib/main.dart:278–292` рисует метки. `sources` в UI по-прежнему не показываются. `plan_steps_v2.md` A1 требует флаг «дошёл до клиента и в логи» — доставка до клиента есть; `logging` вместо `print` ещё в долге.
 - **`init_schema()` вынесен из горячего пути (`f35ed10`):** остались только `server.py:380` (при старте) и `reindex_vectors.py:25`; `search_hybrid`, `vec_search`, `guards`, `planner` больше не вызывают. Мёртвая `_check_facts_against_notes` удалена.
 - **Путь к БД:** `planner.py:17` читает `ASSISTANT_DB_PATH` или `Path.home()/Documents/chat.db` (строка `Path.home()` вместо зашитого `C:\Users\Boss`); Flutter — `getApplicationDocumentsDirectory()`/`chat.db` (`main.dart:87–90`).
-- **URL Ollama и настройки из env (`cb05dfc`):** `assistant.py:17–19` (`OLLAMA_URL`, `ASSISTANT_MODEL`, `ASSISTANT_KEEP_ALIVE`), `embedder.py:8–10` (`EMBED_MODEL`, `OLLAMA_URL`), `agent.py:10–14` (`SERVER_URL`, `OLLAMA_URL`, `ASSISTANT_MODEL`, `TIMEOUT`, `MAX_STEPS`). Значения из env, дефолт -- локальный адрес; зашитых путей нет.
+- **URL Ollama и настройки из env (`cb05dfc`):** `assistant.py:17–19` (`OLLAMA_URL`, `ASSISTANT_MODEL`, `ASSISTANT_KEEP_ALIVE`), `embedder.py:8–10` (`EMBED_MODEL`, `OLLAMA_URL`), `agent.py:10–14` (`SERVER_URL`, `OLLAMA_URL`, `ASSISTANT_MODEL`, `TIMEOUT`, `MAX_STEPS`). Значения из env, дефолт — локальный адрес; зашитых путей нет.
 - **Обработка ошибок `/api/chat`:** `try/except` вокруг `assistant.answer` (`server.py:224–228`, `4bbfc9c`/`1a47f6f`) → 500 `{"error"}` + traceback. **Наблюдение после `[24]`:** `history = load_recent_history()` стоит до `try` (`:223`) — не-sqlite исключение выйдет из `do_POST`; `sqlite3.Error` внутри helper ловится. Кандидат в шаг 3 (наряду с логированием, N+1 в `/digest`, `ThreadingHTTPServer`, CI).
 - **Что не проверяется/не доделано:** eval-набор `test_dialogs.json` повреждён (8 из 15 текстов с обрезанным началом; `assistant.py:53` «Пять обедаю» вместо «Опять обедаю») — это текущая задача `[25]`; тесты `test_smoke.py` при Ollama с чужой моделью проходят через fallback; CI не отличает fallback от ответа; порог RAG (0.4) не калиброван; в копии прод-базы 6 `ok`-строк с fallback-текстом «Привет! Ты спросил: …» (!) и история общая на базу. Правки доков/кода — на `11445f3`.
 - **Старая документация расходится с кодом:** README пишет «CI — в планах» (CI уже есть); `state.md` — 4/8 ГБ и разные «следующие шаги». Источник истины о состоянии — `STATUS.md` + код; о замысле — `plan_steps_v2.md`, architecture-документы и `mirror_of_habits.txt`.
