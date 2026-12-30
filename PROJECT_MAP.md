@@ -1,4 +1,4 @@
-# PROJECT_MAP — карта проекта LLM-assistant: код + замысел
+﻿# PROJECT_MAP — карта проекта LLM-assistant: код + замысел
 
 _Составлено 2026-12-23 на `412e275`; **обновлено 2026-12-29** по локальному репозиторию `C:\Users\Boss\LLM-assistant-git` (HEAD `11445f3`, ветка `main`, совпадает с `origin/main`). Карта описывает две вещи и не смешивает их: **что работает сейчас** (проверено по коду на `11445f3`) и **куда проект задуман** (по документам-замыслам). Номера строк — на `11445f3`; при правках сверяйте номера. Что изменилось с 23.12: `8c2766c` reindex_vectors, `f35ed10` init_schema, `cb05dfc` env, `4bbfc9c`/`1a47f6f` try/except в `/api/chat`, `16732d2` клиент guard_failed/fallback, `068c808` RAG в `/api/chat`, `05b22a4` FTS-санитайзер, `e8a73f4` память диалога, `e2c3713`/`11445f3` доки._
 
@@ -36,7 +36,7 @@ py_llm/src/server.py :8123 (HTTPServer, глобальный Assistant() стр�
 
 agent.py — отдельный CLI-агент (не импортируется server.py): /notes, /search, /digest + Ollama /api/chat, read-only, max 5 шагов
 
-backend/main.py — FastAPI :8000, не подключён к Flutter; свой RAG (RRF), /chat и /health; заморожен; тесты py_llm от него зависят (test_sanitize.py:12)
+backend/main.py — удалён из репо в [26] (30.12.2026); в истории git остался. test_sanitize.py теперь импортирует из assistant.py
 ```
 
 ## 3. Модули кода
@@ -54,7 +54,7 @@ backend/main.py — FastAPI :8000, не подключён к Flutter; свой 
 | `py_llm/src/reindex_vectors.py` | бэкфилл `note_vectors`; фильтр `paired` / `zip(filtered_notes, embeddings)` — баг исправлен (`8c2766c`) | работает |
 | `py_llm/src/agent.py` | CLI-цикл read-only с tool calling; к серверу/клиенту не подключён | есть, не в UI |
 | `py_llm/src/fence.py`, `trust_levels.py` | скелеты (сценарии 6–7 части 2): периметр+цепочка подтверждений; уровни OWN/NOTE/UNVERIFIED и `build_context` | не импортируются, **задел на вехи 7–8** |
-| `backend/main.py` | FastAPI :8000, свой RAG (RRF), `/chat`, `/health` | заморожен |
+| `backend/main.py` | удалён из репо [26] (30.12.2026, в истории git остался) |
 | `lib/main.dart` | `MyApp`, вкладки, `ChatScreen` (kBackendUrl 16–19; `chat.db` 87–90; `/api/chat` 176–187); `guard_failed`/`fallback` показываются (:278–292) | работает |
 | `lib/chat_reply.dart` | `parseChatReply` (35–67), `parseChatError` (74): статусы `ok`/`error`/`guard_failed`/`fallback`; `source` и `guards.reason` читаются | работает; тесты `test/chat_reply_test.dart` |
 | `lib/notes_screen.dart` | `/notes`, `/organize`, `/note_feedback` | работает |
@@ -133,7 +133,7 @@ backend/main.py — FastAPI :8000, не подключён к Flutter; свой 
 - **Клиент показывает** `guard_failed`/`fallback`: `lib/chat_reply.dart:43–67` читает `source` и `guard_failed` (+ `guards.reason`), `lib/main.dart:278–292` рисует метки. `sources` в UI по-прежнему не показываются. `plan_steps_v2.md` A1 требует флаг «дошёл до клиента и в логи» — доставка до клиента есть; `logging` вместо `print` ещё в долге.
 - **`init_schema()` вынесен из горячего пути (`f35ed10`):** остались только `server.py:380` (при старте) и `reindex_vectors.py:25`; `search_hybrid`, `vec_search`, `guards`, `planner` больше не вызывают. Мёртвая `_check_facts_against_notes` удалена.
 - **Путь к БД:** `planner.py:17` читает `ASSISTANT_DB_PATH` или `Path.home()/Documents/chat.db` (строка `Path.home()` вместо зашитого `C:\Users\Boss`); Flutter — `getApplicationDocumentsDirectory()`/`chat.db` (`main.dart:87–90`).
-- **URL Ollama и настройки из env (`cb05dfc`):** `assistant.py:17–19` (`OLLAMA_URL`, `ASSISTANT_MODEL`, `ASSISTANT_KEEP_ALIVE`), `embedder.py:8–10` (`EMBED_MODEL`, `OLLAMA_URL`), `agent.py:10–14` (`SERVER_URL`, `OLLAMA_URL`, `ASSISTANT_MODEL`, `TIMEOUT`, `MAX_STEPS`); `backend/main.py:25–29` читает `OLLAMA_URL`/БД. Значения из env, дефолт — локальный адрес; зашитых путей нет.
+- **URL Ollama и настройки из env (`cb05dfc`):** `assistant.py:17–19` (`OLLAMA_URL`, `ASSISTANT_MODEL`, `ASSISTANT_KEEP_ALIVE`), `embedder.py:8–10` (`EMBED_MODEL`, `OLLAMA_URL`), `agent.py:10–14` (`SERVER_URL`, `OLLAMA_URL`, `ASSISTANT_MODEL`, `TIMEOUT`, `MAX_STEPS`). Значения из env, дефолт -- локальный адрес; зашитых путей нет.
 - **Обработка ошибок `/api/chat`:** `try/except` вокруг `assistant.answer` (`server.py:224–228`, `4bbfc9c`/`1a47f6f`) → 500 `{"error"}` + traceback. **Наблюдение после `[24]`:** `history = load_recent_history()` стоит до `try` (`:223`) — не-sqlite исключение выйдет из `do_POST`; `sqlite3.Error` внутри helper ловится. Кандидат в шаг 3 (наряду с логированием, N+1 в `/digest`, `ThreadingHTTPServer`, CI).
 - **Что не проверяется/не доделано:** eval-набор `test_dialogs.json` повреждён (8 из 15 текстов с обрезанным началом; `assistant.py:53` «Пять обедаю» вместо «Опять обедаю») — это текущая задача `[25]`; тесты `test_smoke.py` при Ollama с чужой моделью проходят через fallback; CI не отличает fallback от ответа; порог RAG (0.4) не калиброван; в копии прод-базы 6 `ok`-строк с fallback-текстом «Привет! Ты спросил: …» (!) и история общая на базу. Правки доков/кода — на `11445f3`.
 - **Старая документация расходится с кодом:** README пишет «CI — в планах» (CI уже есть); `state.md` — 4/8 ГБ и разные «следующие шаги». Источник истины о состоянии — `STATUS.md` + код; о замысле — `plan_steps_v2.md`, architecture-документы и `mirror_of_habits.txt`.
@@ -142,7 +142,7 @@ backend/main.py — FastAPI :8000, не подключён к Flutter; свой 
 
 - Запуск: `ollama serve` → `python py_llm/src/server.py` → `flutter run -d windows`.
 - Конфиг/пути: `planner.py` (DB_PATH), `db_schema.py` (схема), `embedder.py` (модель/URL эмбеддингов).
-- Тесты (13 файлов, **93 collected**): `test_dialog_memory.py` (9, память диалога), `test_rag_chat.py` (6), `test_fts_sanitize.py` (8), `test_fts_search_endpoint.py` (2), `test_guards.py` (24), `test_planner.py` (6), `test_prompt_time.py` (4), `test_env_config.py` (16), `test_reindex_vectors.py` (1), `test_hot_path_no_init_schema.py` (2), `test_sanitize.py` (7, импортирует `backend/main.py`), `test_server_chat_error.py` (4), `test_smoke.py` (4; skip только если Ollama на 11434 недоступна — с чужой моделью тесты проходят через fallback). Плюс Dart `test/chat_reply_test.dart` (11 тестов) и `test/widget_test.dart`. **Тестов на зеркало нет.** В песочнице `pytest` падает на `tmp_path` (`PermissionError WinError 5`) — это ограничение среды; `--collect-only` работает.
+- Тесты (13 файлов, **93 collected**): `test_dialog_memory.py` (9, память диалога), `test_rag_chat.py` (6), `test_fts_sanitize.py` (8), `test_fts_search_endpoint.py` (2), `test_guards.py` (24), `test_planner.py` (6), `test_prompt_time.py` (4), `test_env_config.py` (16), `test_reindex_vectors.py` (1), `test_hot_path_no_init_schema.py` (2), `test_sanitize.py` (7, импортирует `assistant.sanitize_answer`), `test_server_chat_error.py` (4), `test_smoke.py` (4; skip только если Ollama на 11434 недоступна — с чужой моделью тесты проходят через fallback). Плюс Dart `test/chat_reply_test.dart` (11 тестов) и `test/widget_test.dart`. **Тестов на зеркало нет.** В песочнице `pytest` падает на `tmp_path` (`PermissionError WinError 5`) — это ограничение среды; `--collect-only` работает.
 - CI: `.github/workflows/ci.yml` (ruff + py_compile + pytest; триггер по `py_llm/**` и `.github/workflows/**`).
 - Правила работы: `AGENTS.md`; сводка: `STATUS.md`; задача: `NEXT.md`.
 - Замыслы: `docs/mirror_of_habits.txt` (Зеркало v5), `docs/plan_steps_v2.md` (трек A + трек B), `docs/plan_py_llm.md`, `docs/roadmap.md`, `docs/architecture_agents_ramayana.md`, `..._part2.md`, `docs/ideas_backlog.md`, `docs/specs/`.

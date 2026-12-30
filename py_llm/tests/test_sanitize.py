@@ -6,10 +6,8 @@ import os
 # py_llm/src на пути импорта
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-# backend на пути, чтобы импортировать sanitize_answer
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "backend"))
 
-from main import sanitize_answer
+from assistant import sanitize_answer
 
 
 def test_sanitize_verdict_only() -> None:

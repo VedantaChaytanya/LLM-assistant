@@ -1,4 +1,4 @@
-"""Единая схема базы данных для server.py и backend/main.py."""
+"""Схема базы данных для server.py."""
 import sqlite3
 
 
