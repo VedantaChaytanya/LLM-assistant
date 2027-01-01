@@ -220,8 +220,8 @@ class Handler(BaseHTTPRequestHandler):
             if not data or not data.get("text"):
                 return self._send({"error": "нужен текст в поле 'text'"}, 400)
             concise = data.get("concise", False)
-            history = load_recent_history()
             try:
+                history = load_recent_history()
                 answer = assistant.answer(data["text"], concise=concise, history=history)
             except Exception as e:
                 traceback.print_exc()
@@ -315,6 +315,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if self.path == "/note_feedback":
             data = self._read_json()
+            if not isinstance(data, dict):
+                return self._send({"error": "нужен корректный JSON-объект"}, 400)
             note_id = data.get("note_id")
             action = data.get("action")
             if note_id is None:
