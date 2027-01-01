@@ -187,7 +187,10 @@ class Assistant:
             if not match:
                 return {"should_extract": False, "raw": raw[:200]}
             data = json.loads(match.group(0))
-            data["should_extract"] = bool(data.get("should_extract"))
+            se = data.get("should_extract")
+            if isinstance(se, str):
+                se = se.strip().lower() == "true"
+            data["should_extract"] = bool(se)
             data.setdefault("title", "")
             data["tags"] = data.get("tags") if isinstance(data.get("tags"), list) else []
             data.setdefault("summary", "")
