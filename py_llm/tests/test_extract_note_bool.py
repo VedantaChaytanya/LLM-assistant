@@ -23,7 +23,7 @@ class TestExtractNoteBool(unittest.TestCase):
         """Строки 'false', ' false ', 'FALSE' → should_extract is False."""
         a = Assistant()
         for variant in ("false", " false ", "FALSE"):
-            self._mock_chat(a, '{"should_extract": "' + variant.strip() + '"}')
+            self._mock_chat(a, '{"should_extract": "' + variant + '"}')
             result = a.extract_note("тест")
             self.assertFalse(result.get("should_extract"))
             self.assertIsInstance(result.get("should_extract"), bool)
@@ -33,7 +33,7 @@ class TestExtractNoteBool(unittest.TestCase):
         """Строки 'true', ' true ', 'TRUE' → should_extract is True."""
         a = Assistant()
         for variant in ("true", " true ", "TRUE"):
-            self._mock_chat(a, '{"should_extract": "' + variant.strip() + '"}')
+            self._mock_chat(a, '{"should_extract": "' + variant + '"}')
             result = a.extract_note("тест")
             self.assertTrue(result.get("should_extract"))
             self.assertIsInstance(result.get("should_extract"), bool)
