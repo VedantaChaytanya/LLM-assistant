@@ -1,66 +1,90 @@
 # NEXT — одна задача сейчас
 
-**Задача (GigaCode): `[27]` `extract_note`: строка `"false"` превращается в `True` — нормализовать `should_extract`.** Шаг `[26]` один бэкенд закрыт (`8d0de94` + `85d6092`). Сначала **Ask / read-only** — пришли план.
+**Задача (GigaCode): `[28]` Устойчивость `do_POST`: битый JSON в `/note_feedback` и сбой `load_recent_history()` в `/api/chat`.** Шаг `[27]` закрыт (`9dc4323` + `49bc188`). Сначала **Ask / read-only** — пришли план.
 
 ## Как работать
 
 1. **Ask / read-only:** покажи план (`файл:строка`, что меняется) и список тестов — на согласование. Ничего не редактируй до «ок».
 2. После явного «ок» — **Agent**: правки только в перечисленных файлах.
-3. Отчёт: `файл:строка` + цитата до/после, чем проверено, вывод тестов/линтера, SHA.
+3. Отчёт: `файл:строка` + цитата до/после, чем проверено, вывод тестов/линтера, SHA, `git show --stat`.
 
-## Что подтверждено по коду (на `85d6092`)
+## Что подтверждено по коду (на `49bc188`; `server.py` с `d646d0e` не менялся)
 
-- `py_llm/src/assistant.py:190`:
-  `data["should_extract"] = bool(data.get("should_extract"))`.
-  Это классическая ловушка Python: `bool("false")` → `True`. Прогон в песочнице (mock `_chat`):
-  | ответ модели | `should_extract` сейчас |
-  |---|---|
-  | `{"should_extract": "false"}` | **True** ← баг |
-  | `{"should_extract": "true"}` | True |
-  | `{"should_extract": false}` | False |
-  | `{"should_extract": true}` | True |
-  | `{"should_extract": 0}` | False |
-  | `{"should_extract": 1}` | True |
-  | `{}` | False |
-- Чем это опасно: `server.py:260` (`/organize`) и `server.py:300` (фоновый `/organize` по последним 20 записям) решают по `result.get("should_extract")` — при строке `"false"` заметка **создастся**. Модель `qwen-fast` при `format="json"` обычно отдаёт настоящий bool, но не гарантированно; это именно защита от мусорного ответа.
-- Eval это не ловит: `run_eval.py:49` проверяет `isinstance(se, bool)`, а после `bool(...)` значение **всегда** bool; `"false"`→True проходит как валидный True. `skipped_extract` (`"error"`/`"raw"`) тоже не срабатывает.
-- `grep bool(` по `py_llm/src` — это единственное место такого приведения.
+- `server.py:60–66` `_read_json()` при `json.JSONDecodeError` возвращает `None`; пустое тело → `{}`.
+- `server.py:316–321` (`/note_feedback`): `data = self._read_json()` → сразу `note_id = data.get("note_id")`. Если `data is None` (битый JSON) или не словарь (например, `[]`), будет `AttributeError`, которое не ловится в `do_POST` — клиент не получит ответа.
+- Остальные POST-обработчики проверяют `data` (`/api/chat:220`, `/api/extract:233`, `/search/semantic:334`), а `/note_feedback` — нет.
+- `server.py:223–225` (`/api/chat`): `history = load_recent_history()` стоит **до** `try` (`:224`). `load_recent_history` ловит только `sqlite3.Error`; любое другое исключение вылетит из `do_POST`. Перенос этой строки внутрь существующего `try` даёт штатный ответ 500 `{"error": ...}`.
+- `approve` в `/note_feedback` сейчас no-op, но менять это в `[28]` **не нужно** — отдельное решение по схеме БД.
 
 ## Что нужно сделать (минимальный фикс)
 
-### 1. `py_llm/src/assistant.py:190` — нормализовать `should_extract`
+### 1. `py_llm/src/server.py:316–321` — защитить `/note_feedback`
 
-- Строка `"false"` (в любом регистре, с пробелами по краям) → `False`; `"true"` → `True`.
-- Настоящие bool и числа — как сейчас (`false`→False, `true`→True, `0`→False, `1`→True); отсутствие ключа → `False`.
-- Не расширять словарь (`"да"`, `"0"`-строка и т.п.) — это вне задачи; не менять `EXTRACT_SYSTEM`, не трогать `_chat`/`answer`/guards.
-- Предлагаемая форма (на согласование):
-  ```python
-  se = data.get("should_extract")
-  if isinstance(se, str):
-      se = se.strip().lower() == "true"
-  data["should_extract"] = bool(se)
-  ```
-- Строка `187–188` (`if not match: return {"should_extract": False, "raw": ...}`) и `except` (`197`) — не менять.
+Сразу после `data = self._read_json()` добавить проверку на словарь:
 
-### 2. Новый офлайн-тест `py_llm/tests/test_extract_note_bool.py`
+```python
+data = self._read_json()
+if not isinstance(data, dict):
+    return self._send({"error": "нужен корректный JSON-объект"}, 400)
+```
 
-- `Assistant()` + подмена `_chat` (mock на уровне экземпляра) — без Ollama и без БД.
-- Кейсы (5): `"false"` → `False`; `"true"` → `True`; `false`/`true` → bool; нет ключа → `False`; не-JSON → `{"should_extract": False, "raw": ...}`.
-- В песочнице такой набор уже прогнан: **5 passed**, ruff clean. Имя файла и число тестов фиксируй в отчёте (`collect-only` станет 104 = 99 + 5).
+- `None` (битый JSON) → 400 с этим сообщением, без исключения.
+- Не-объект (`[]`, строка, число) → тот же 400, без исключения.
+- Валидный `{}` → прежний путь: 400 `{"error": "нужно поле note_id"}`.
+- Логику `reject`/`approve` не менять.
+
+### 2. `py_llm/src/server.py:218–229` — перенести `history` внутрь `try`
+
+Было:
+```python
+history = load_recent_history()
+try:
+    answer = assistant.answer(data["text"], concise=concise, history=history)
+```
+
+Стало:
+```python
+try:
+    history = load_recent_history()
+    answer = assistant.answer(data["text"], concise=concise, history=history)
+```
+
+`except Exception` уже есть — не менять его смысл, не менять `load_recent_history`, не «глотать» ошибку.
+
+### 3. Новый офлайн-тест `py_llm/tests/test_server_do_post_guards.py`
+
+Без Ollama и БД; по образцу `test_server_chat_error.py`: `Handler.__new__(Handler)`, подменить `_send` на накопитель, для `/note_feedback` подставить `_read_json`. Ровно **4** тестовые функции (без `parametrize`):
+
+1. `_read_json` → `None` на `/note_feedback`: `do_POST()` не бросает, ответ 400, `payload == {"error": "нужен корректный JSON-объект"}`.
+2. `_read_json` → `[]` на `/note_feedback`: `do_POST()` не бросает, тот же 400.
+3. `_read_json` → `{}` на `/note_feedback`: `do_POST()` не бросает, 400 и `payload == {"error": "нужно поле note_id"}` (сохраняем прежнее поведение).
+4. `/api/chat`: `load_recent_history` бросает `RuntimeError("boom")` (patch `server.load_recent_history`); `do_POST()` не бросает, ответ 500 и `payload == {"error": "boom"}`. `assistant.answer` не должен вызываться.
+
+Итого: `104 + 4 = 108 collected`.
 
 ## Границы
 
-- Можно менять: `py_llm/src/assistant.py` (только `extract_note`, строки 189–190), новый `py_llm/tests/test_extract_note_bool.py`.
-- **Не менять:** `EXTRACT_SYSTEM` (:34–62), `server.py`, `guards.py`, `search_hybrid.py`, `planner.py`, `db_schema.py`, `lib/**`, `docs/**`, `run_eval.py`, `test_dialogs.json`; не добавлять зависимостей; схему БД не менять.
+- Можно менять: `py_llm/src/server.py` только в `/api/chat` (строки 218–229, перенос `history` внутрь `try`) и `/note_feedback` (строки 316–321, guard); новый `py_llm/tests/test_server_do_post_guards.py`.
+- **Не менять:** `assistant.py`, `guards.py`, `search_hybrid.py`, `planner.py`, `db_schema.py`, `lib/**`, `docs/**`, `README.md`, `PROJECT_MAP.md`, `run_eval.py`, `test_dialogs.json`, существующие тесты; не добавлять зависимостей; схему БД не менять.
+- `approve`/`reject`, `load_recent_history`, `/organize`, `ThreadingHTTPServer`, logging — вне задачи.
 
 ## Готово, когда
 
 - `py -3 -m ruff check py_llm/ --output-format=concise` — чисто.
-- `py -3 -m pytest py_llm/tests/test_extract_note_bool.py -v` — 5 passed; `pytest py_llm/tests --collect-only` — 104 collected.
-- В отчёте — `файл:строка` до/после, SHA, `git show --stat`, явно: живого прогона не было / был (какой).
+- `py -3 -m pytest py_llm/tests/test_server_do_post_guards.py -v` — 4 passed.
+- `py -3 -m pytest py_llm/tests --collect-only` — 108 collected.
+- В отчёте — `файл:строка` до/после, SHA, `git show --stat`, явно: живого прогона с Ollama не было (офлайн-тесты). Желательно также приложить вывод существующего `test_server_chat_error.py` — 4 passed.
 
 ## После этой задачи
 
-- Шаг 3 (долг): logging вместо print, N+1 в `/digest`, `ThreadingHTTPServer`, `history = load_recent_history()` внутрь `try` (`server.py:223`), CI (smoke через fallback).
+- История чата: последние 50 записей вместо первых — `lib/main.dart:123` (`ORDER BY id ASC LIMIT 50`; нужно `DESC` + разворот) — пользовательский баг из аудита.
+- `/organize` без тела: ограничить число записей/вынести в фон, клиентский таймаут; `/note_feedback` approve — решить (колонка статуса или убрать кнопку).
+- `tags` из `extract_note` не пишутся в БД; `ttft` — не time-to-first-token; `DateTime.parse` в `mirror_main.dart:68–70`.
+- Шаг 3 (долг): logging вместо print, N+1 в `/digest`, `ThreadingHTTPServer`, CI (smoke через fallback).
 - Полный baseline eval (2 fallback: id 3, 15).
-- Бэклог из `FINDINGS-gpt-review.md`: автоиндексация `note_vectors` при вставке заметки; окна «Зеркала» (`mirror_screen.dart:166–167, 200–210`); `conversation_id`; порог RAG 0.4; показ `sources` в клиенте; `fastapi`/`uvicorn` в `py_llm/requirements.txt` скорее всего уже лишние; `mcp_assistant.py` (ходит на `:8000` и `backend/notes.db`) — отдельной задачей, если понадобится.
+- Гигиена: опасные скрипты в корне, `.ruff_cache/`, лишние зависимости (`fastapi`/`uvicorn`, `sqlite3_flutter_libs`), `flutter_lints`.
+- Бэклог из `FINDINGS-gpt-review.md`: автоиндексация `note_vectors`; окна «Зеркала»; `conversation_id`; порог RAG; показ `sources`; `mcp_assistant.py` — отдельной задачей, если понадобится.
+
+## Примечание про аудит Koda (01.01.2027)
+
+Не заводить задачи по двум ошибкам аудита: дублей FTS при старте нет (`FTS5.rowid` уникален, `INSERT OR IGNORE` пропускает дубль; проверено в памяти на SQLite 3.53.4), `material_ui` — официальный пакет Flutter. BOM в файлах есть, но docstring в `test_smoke.py` не является docstring из-за `import` на строке 1, а не из-за BOM. `.metadata` — стандартный отслеживаемый файл Flutter, не проблема гигиены.
