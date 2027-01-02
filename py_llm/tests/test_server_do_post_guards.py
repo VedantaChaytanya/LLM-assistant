@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from unittest.mock import patch
 
-from server import Handler
+from server import Handler, assistant
 
 
 class _Capture:
@@ -86,10 +86,12 @@ def test_chat_history_load_error():
     h.path = "/api/chat"
     h._read_json = lambda: {"text": "вопрос"}
 
-    with patch("server.load_recent_history", side_effect=RuntimeError("boom")):
+    with patch("server.load_recent_history", side_effect=RuntimeError("boom")), \
+         patch.object(assistant, "answer") as answer_mock:
         h.do_POST()
 
     assert capture.last is not None
     payload, status = capture.last
     assert status == 500
     assert payload == {"error": "boom"}
+    answer_mock.assert_not_called()
